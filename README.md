@@ -11,7 +11,7 @@ Thư mục độc lập tổng hợp các kỹ thuật sạch nhất từ các b
 - **Multi-Provider AI Image Engine (`POST /generateFilteredImage`, `POST /api/ai/edit`, Tab 4 AI Filter Studio)**:
   - Tier 1: Google Gemini multi-key (`GEMINI_API_KEYS` hoặc `GEMINI_API_KEY_1..10`), mặc định `gemini-2.5-flash-image`.
   - Tier 2: OpenAI / ChatGPT multi-key (`OPENAI_API_KEYS` hoặc `OPENAI_API_KEY_1..10`), mặc định `gpt-image-1`.
-  - Tier 3: Cloudflare Workers AI `@cf/runwayml/stable-diffusion-v1-5-img2img` (miễn phí trên Workers, không cần API key ngoài), lưu ảnh tạm vào KV `AI_CACHE` (`GET /ai-img/<id>`).
+  - Tier 3: Cloudflare Workers AI `@cf/black-forest-labs/flux-2-klein-4b` (fallback `@cf/black-forest-labs/flux-2-klein-9b`, không cần API key ngoài), lưu ảnh tạm vào KV `AI_CACHE` (`GET /ai-img/<id>`).
 
 ## Thêm nhiều API key trên Cloudflare Workers
 ```bash

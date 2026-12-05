@@ -44,7 +44,8 @@ export interface AiStatusSummary {
 const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash-image';
 const FALLBACK_GEMINI_MODEL = 'gemini-2.0-flash-exp-image-generation';
 const DEFAULT_OPENAI_MODEL = 'gpt-image-1';
-const WORKERS_AI_IMG2IMG_MODEL = '@cf/runwayml/stable-diffusion-v1-5-img2img';
+const WORKERS_AI_PRIMARY_MODEL = '@cf/black-forest-labs/flux-2-klein-4b';
+const WORKERS_AI_FALLBACK_MODEL = '@cf/black-forest-labs/flux-2-klein-9b';
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
 function parseKeyList(raw: unknown): string[] {
@@ -90,13 +91,16 @@ export function getAiStatusSummary(env: EnvConfig): AiStatusSummary {
   const openaiKeys = collectOpenAiKeys(env);
   const workersAiAvailable = Boolean(env.AI && typeof env.AI.run === 'function');
   const kvAvailable = Boolean(env.AI_CACHE && typeof env.AI_CACHE.put === 'function');
+  const customWorkersModel = typeof env.WORKERS_AI_MODEL === 'string' && env.WORKERS_AI_MODEL.trim()
+    ? env.WORKERS_AI_MODEL.trim()
+    : WORKERS_AI_PRIMARY_MODEL;
   return {
     geminiKeyCount: geminiKeys.length,
     openaiKeyCount: openaiKeys.length,
     geminiModel: (env.GEMINI_IMAGE_MODEL || '').trim() || DEFAULT_GEMINI_MODEL,
     openaiModel: (env.OPENAI_IMAGE_MODEL || '').trim() || DEFAULT_OPENAI_MODEL,
     workersAiAvailable,
-    workersAiModel: WORKERS_AI_IMG2IMG_MODEL,
+    workersAiModel: customWorkersModel,
     kvAvailable,
     anyProviderReady: geminiKeys.length > 0 || openaiKeys.length > 0 || workersAiAvailable,
   };
@@ -445,21 +449,6 @@ async function tryOpenAiOnce(
   return { ok: false, status: 502, detail: 'OpenAI không trả về dữ liệu ảnh.' };
 }
 
-function condensePromptForSd(fullPrompt: string, filterId: string): string {
-  const clean = fullPrompt
-    .replace(/\s+/g, ' ')
-    .replace(/If no (?:person|face|people)[\s\S]*$/i, '')
-    .replace(/Do not change the overall[\s\S]*$/i, '')
-    .replace(/Constraints:[\s\S]*$/i, '')
-    .trim();
-  const focus = clean
-    .replace(/^Show the persons? in the photo with the exact same pose and background,?\s*(?:but\s*)?/i, '')
-    .replace(/^Retain the exact pose,[\s\S]*?from the original image\.?\s*/i, '')
-    .trim();
-  const base = focus || filterId.replace(/_/g, ' ');
-  return `${base.slice(0, 210)}, preserve original subject and composition, high quality photorealistic`;
-}
-
 async function decodeWorkersAiOutput(raw: unknown): Promise<{ bytes: Uint8Array; mimeType: string } | null> {
   if (!raw) return null;
   if (raw instanceof Uint8Array) {
@@ -475,9 +464,15 @@ async function decodeWorkersAiOutput(raw: unknown): Promise<{ bytes: Uint8Array;
     return isSupportedImageBytes(bytes) ? { bytes, mimeType: detectImageMimeType(bytes, 'image/png') } : null;
   }
   if (typeof raw === 'object') {
-    const obj = raw as { image?: unknown };
-    if (typeof obj.image === 'string') {
-      const bytes = base64ToBytes(obj.image);
+    const obj = raw as { image?: unknown; result?: { image?: unknown } };
+    const b64 =
+      typeof obj.image === 'string'
+        ? obj.image
+        : typeof obj.result?.image === 'string'
+          ? obj.result.image
+          : '';
+    if (b64) {
+      const bytes = base64ToBytes(b64);
       return isSupportedImageBytes(bytes) ? { bytes, mimeType: detectImageMimeType(bytes, 'image/png') } : null;
     }
     if (typeof (raw as { getReader?: unknown }).getReader === 'function') {
@@ -489,46 +484,53 @@ async function decodeWorkersAiOutput(raw: unknown): Promise<{ bytes: Uint8Array;
   return null;
 }
 
-async function tryWorkersAiImg2Img(
-  env: EnvConfig,
+function buildFluxMultipartPayload(
   imageBytes: Uint8Array,
-  imageB64: string,
-  sdPrompt: string,
+  mimeType: string,
+  prompt: string,
+): { body: ReadableStream<Uint8Array> | null; contentType: string } {
+  const ext = mimeType === 'image/png' ? 'png' : mimeType === 'image/webp' ? 'webp' : 'jpg';
+  const copy = new Uint8Array(imageBytes.byteLength);
+  copy.set(imageBytes);
+  const blob = new Blob([copy.buffer], { type: mimeType });
+  const form = new FormData();
+  form.append('prompt', prompt.slice(0, 1500));
+  form.append('width', '768');
+  form.append('height', '768');
+  form.append('input_image_0', blob, `input.${ext}`);
+  const formResp = new Response(form);
+  return {
+    body: formResp.body,
+    contentType: formResp.headers.get('content-type') || 'multipart/form-data',
+  };
+}
+
+async function tryWorkersAiModelOnce(
+  env: EnvConfig,
+  model: string,
+  imageBytes: Uint8Array,
+  mimeType: string,
+  prompt: string,
 ): Promise<{ ok: true; bytes: Uint8Array; mimeType: string } | { ok: false; detail: string }> {
   if (!env.AI || typeof env.AI.run !== 'function') {
     return { ok: false, detail: 'Cloudflare Workers AI binding chưa được cấu hình.' };
   }
-
   try {
-    const out1 = await env.AI.run(WORKERS_AI_IMG2IMG_MODEL, {
-      prompt: sdPrompt,
-      image_b64: imageB64,
-      strength: 0.48,
-      guidance: 7.5,
-      num_steps: 20,
+    const mp = buildFluxMultipartPayload(imageBytes, mimeType, prompt);
+    const out = await env.AI.run(model, {
+      multipart: {
+        body: mp.body,
+        contentType: mp.contentType,
+      },
     });
-    const decoded1 = await decodeWorkersAiOutput(out1);
-    if (decoded1) return { ok: true, bytes: decoded1.bytes, mimeType: decoded1.mimeType };
-  } catch (err1) {
-    const msg1 = err1 instanceof Error ? err1.message : String(err1);
-    try {
-      const out2 = await env.AI.run(WORKERS_AI_IMG2IMG_MODEL, {
-        prompt: sdPrompt,
-        image: Array.from(imageBytes),
-        strength: 0.48,
-        guidance: 7.5,
-        num_steps: 20,
-      });
-      const decoded2 = await decodeWorkersAiOutput(out2);
-      if (decoded2) return { ok: true, bytes: decoded2.bytes, mimeType: decoded2.mimeType };
-      return { ok: false, detail: sanitizeErrorMessage(msg1) };
-    } catch (err2) {
-      const msg2 = err2 instanceof Error ? err2.message : String(err2);
-      return { ok: false, detail: sanitizeErrorMessage(`${msg1} | ${msg2}`) };
+    const decoded = await decodeWorkersAiOutput(out);
+    if (decoded) {
+      return { ok: true, bytes: decoded.bytes, mimeType: decoded.mimeType };
     }
+    return { ok: false, detail: `Workers AI (${model}) không trả về ảnh hợp lệ.` };
+  } catch (err) {
+    return { ok: false, detail: sanitizeErrorMessage(err instanceof Error ? err.message : String(err)) };
   }
-
-  return { ok: false, detail: 'Workers AI không trả về ảnh hợp lệ.' };
 }
 
 export async function runAiImageEdit(env: EnvConfig, input: AiEditInput): Promise<AiEditResult> {
@@ -618,27 +620,37 @@ export async function runAiImageEdit(env: EnvConfig, input: AiEditInput): Promis
   }
 
   if (tryWorkersChain) {
-    const sdPrompt = condensePromptForSd(prompt, canonicalFilterId);
-    const res = await tryWorkersAiImg2Img(env, input.imageBytes, imageB64, sdPrompt);
-    if (res.ok) {
-      attempts.push({ provider: 'workers-ai', slot: 'cf-binding', model: WORKERS_AI_IMG2IMG_MODEL, ok: true, status: 200 });
-      return {
-        imageBytes: res.bytes,
-        mimeType: res.mimeType,
+    const primaryWorkersModel =
+      typeof env.WORKERS_AI_MODEL === 'string' && env.WORKERS_AI_MODEL.trim()
+        ? env.WORKERS_AI_MODEL.trim()
+        : WORKERS_AI_PRIMARY_MODEL;
+    const workersModels =
+      primaryWorkersModel === WORKERS_AI_FALLBACK_MODEL
+        ? [primaryWorkersModel]
+        : [primaryWorkersModel, WORKERS_AI_FALLBACK_MODEL];
+
+    for (const modelName of workersModels) {
+      const res = await tryWorkersAiModelOnce(env, modelName, input.imageBytes, input.mimeType, prompt);
+      if (res.ok) {
+        attempts.push({ provider: 'workers-ai', slot: 'cf-binding', model: modelName, ok: true, status: 200 });
+        return {
+          imageBytes: res.bytes,
+          mimeType: res.mimeType,
+          provider: 'workers-ai',
+          model: modelName,
+          canonicalFilterId,
+          promptUsed: prompt,
+          attempts,
+        };
+      }
+      attempts.push({
         provider: 'workers-ai',
-        model: WORKERS_AI_IMG2IMG_MODEL,
-        canonicalFilterId,
-        promptUsed: sdPrompt,
-        attempts,
-      };
+        slot: 'cf-binding',
+        model: modelName,
+        ok: false,
+        detail: res.detail,
+      });
     }
-    attempts.push({
-      provider: 'workers-ai',
-      slot: 'cf-binding',
-      model: WORKERS_AI_IMG2IMG_MODEL,
-      ok: false,
-      detail: res.detail,
-    });
   }
 
   const summary = attempts.map((a) => `${a.provider}/${a.slot}:${a.detail || a.status || 'fail'}`).join('; ');
