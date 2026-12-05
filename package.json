@@ -1,0 +1,17 @@
+{
+  "name": "yangdvu-vip",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "bundle": "node scripts/bundle-assets.mjs",
+    "build": "node scripts/bundle-assets.mjs && tsc",
+    "typecheck": "node scripts/bundle-assets.mjs && tsc --noEmit",
+    "start": "node dist/server.js",
+    "deploy": "node scripts/bundle-assets.mjs && wrangler deploy"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.0"
+  }
+}

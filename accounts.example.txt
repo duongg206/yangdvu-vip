@@ -1,0 +1,2 @@
+# Tùy chọn: thêm tài khoản Locket mồi (email|password) nếu muốn tra username qua Firebase Auth khi locket.cam bị giới hạn.
+# Để trống hoàn toàn vẫn hoạt động bình thường qua web/invite link.

@@ -1,0 +1,12 @@
+node_modules/
+dist/
+out/
+src/generated/
+.wrangler/
+.env
+.env.*
+!.env.example
+token_config.json
+accounts.txt
+*.log
+.DS_Store

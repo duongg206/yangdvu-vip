@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>YangDvu VIP · Locket Gold &amp; Shadowrocket Studio</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --card: #131822;
+      --border: #232b3b;
+      --text: #e8edf5;
+      --muted: #93a0b8;
+      --gold: #f5b942;
+      --gold-dim: rgba(245, 185, 66, 0.14);
+      --green: #2dd4bf;
+      --red: #fb7185;
+      --blue: #60a5fa;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: radial-gradient(circle at top right, #1b2234, var(--bg) 55%);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 20px 16px 48px; }
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--border); margin-bottom: 18px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .badge {
+      background: var(--gold-dim); color: var(--gold); border: 1px solid rgba(245,185,66,.35);
+      padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700;
+    }
+    h1 { margin: 0; font-size: 20px; letter-spacing: .2px; }
+    .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+    .tab {
+      background: var(--card); color: var(--muted); border: 1px solid var(--border);
+      padding: 9px 14px; border-radius: 10px; cursor: pointer; font-weight: 600; font-size: 14px;
+    }
+    .tab.active { background: var(--gold-dim); color: var(--gold); border-color: var(--gold); }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      padding: 18px; margin-bottom: 14px;
+    }
+    label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; font-weight: 600; }
+    input[type="text"], input[type="number"], select {
+      width: 100%; background: #0d1119; color: var(--text); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 12px; font-size: 14px; outline: none;
+    }
+    input:focus, select:focus { border-color: var(--gold); }
+    .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-top: 12px; }
+    .btns { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+    button, .btn-link {
+      border: 0; border-radius: 10px; padding: 10px 16px; font-weight: 700; font-size: 14px;
+      cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .btn-gold { background: linear-gradient(135deg, #f5b942, #e08d1e); color: #161108; }
+    .btn-sec { background: #1e2738; color: var(--text); border: 1px solid var(--border); }
+    .btn-blue { background: rgba(96,165,250,.18); color: var(--blue); border: 1px solid rgba(96,165,250,.35); }
+    button:disabled { opacity: .55; cursor: wait; }
+    .profile {
+      display: flex; align-items: center; gap: 14px; padding: 12px;
+      background: #0d1119; border: 1px solid var(--border); border-radius: 12px; margin-top: 14px;
+    }
+    .profile img { width: 52px; height: 52px; border-radius: 50%; object-fit: cover; background: #20293a; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px; }
+    .log {
+      background: #090c12; border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px; margin-top: 12px; white-space: pre-wrap; word-break: break-word;
+      max-height: 300px; overflow: auto; font-size: 12.5px; line-height: 1.5;
+    }
+    .ok { color: var(--green); }
+    .err { color: var(--red); }
+    .checkline { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13.5px; color: var(--text); }
+    .checkline input { width: auto; }
+    .mod-box {
+      background: #0d1119; border: 1px solid var(--border); border-radius: 12px;
+      padding: 14px; margin-top: 12px;
+    }
+    .mod-box h3 { margin: 0 0 6px; font-size: 15px; color: var(--gold); }
+    .mod-box p { margin: 0 0 10px; font-size: 13px; color: var(--muted); }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div>
+        <h1>YangDvu VIP · Locket Gold Studio</h1>
+        <div class="sub" id="sysInfo">Đang tải thông tin pool...</div>
+      </div>
+    </div>
+    <span class="badge" id="envBadge">Localhost · Zero Telemetry</span>
+  </header>
+
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab('gold', this)">1. Up Locket Gold</button>
+    <button class="tab" onclick="switchTab('dns', this)">2. DNS Chống Thu Hồi</button>
+    <button class="tab" onclick="switchTab('modules', this)">3. Shadowrocket Modules Sạch</button>
+  </div>
+
+  <!-- TAB 1: UP GOLD -->
+  <section id="tab-gold" class="panel active">
+    <div class="card">
+      <label for="targetInput">Nhập Username, Link Locket (<code>locket.cam/...</code>, <code>locket.camera/links/...</code>) hoặc UID 28 ký tự</label>
+      <input id="targetInput" type="text" placeholder="Ví dụ: @username hoặc https://locket.cam/username hoặc https://locket.camera/links/..." />
+      <div class="row">
+        <div>
+          <label for="slotSelect">Nguồn Token Pool</label>
+          <select id="slotSelect">
+            <option value="auto">Tự động xoay vòng (Production trước)</option>
+            <option value="production">Chỉ Production</option>
+            <option value="sandbox">Chỉ Sandbox</option>
+          </select>
+        </div>
+        <div>
+          <label for="pulsesInput">Số nhịp Burst (1 - 15)</label>
+          <input id="pulsesInput" type="number" min="1" max="15" value="5" />
+        </div>
+      </div>
+      <div class="btns">
+        <button class="btn-sec" onclick="doResolve()">Phân giải UID</button>
+        <button class="btn-sec" onclick="doCheckStatus()">Kiểm tra Gold</button>
+        <button class="btn-gold" onclick="doActivate('normal')">Up Gold Ngay</button>
+        <button class="btn-blue" onclick="doActivate('burst')">Up Gold + Burst</button>
+      </div>
+
+      <div id="profileBox" class="profile" style="display:none">
+        <img id="pfAvatar" src="" alt="" />
+        <div>
+          <div id="pfName" style="font-weight:700"></div>
+          <div id="pfUid" class="mono" style="color:var(--gold)"></div>
+          <div id="pfStatus" style="font-size:13px; margin-top:4px"></div>
+        </div>
+      </div>
+
+      <div id="goldLog" class="log mono">Sẵn sàng. Nhập username hoặc link Locket để bắt đầu.</div>
+    </div>
+  </section>
+
+  <!-- TAB 2: DNS -->
+  <section id="tab-dns" class="panel">
+    <div class="card">
+      <label for="dohInput">DoH URL riêng của bạn (NextDNS / Cloudflare Zero Trust — bắt buộc <code>https://...</code>)</label>
+      <input id="dohInput" type="text" placeholder="Ví dụ: https://dns.nextdns.io/abc123 hoặc https://tenban.cloudflare-gateway.com/dns-query" />
+      <div class="row">
+        <div>
+          <label for="dnsTier">Mức chặn Split-DNS</label>
+          <select id="dnsTier">
+            <option value="vip">VIP 3-in-1 (53 domains: Locket + Ads YouTube/Spotify)</option>
+            <option value="basic">Cơ bản (23 domains: chỉ chống thu hồi Locket)</option>
+          </select>
+        </div>
+        <div>
+          <label for="dnsUser">Gắn thẻ username lên hồ sơ (tùy chọn)</label>
+          <input id="dnsUser" type="text" placeholder="yangdvu" />
+        </div>
+      </div>
+      <label class="checkline">
+        <input id="bypassBanks" type="checkbox" checked />
+        Loại trừ VNeID &amp; app Ngân hàng / Ví điện tử VN (NeverConnect — kinh nghiệm từ bản Cloudflare)
+      </label>
+      <div class="btns">
+        <button class="btn-gold" onclick="genDns('mobileconfig', false)">Tạo &amp; Tải .mobileconfig</button>
+        <button class="btn-sec" id="btnSaveOut" onclick="genDns('mobileconfig', true)">Lưu vào thư mục out\</button>
+        <button class="btn-blue" onclick="genDns('hosts', false)">Tải file .hosts</button>
+      </div>
+      <div id="dnsLog" class="log mono">Nhập DoH URL của riêng VXNQR để tạo cấu hình chặn thu hồi Locket Gold.</div>
+    </div>
+  </section>
+
+  <!-- TAB 3: SHADOWROCKET MODULES -->
+  <section id="tab-modules" class="panel">
+    <div class="card">
+      <label for="modBaseUrl">Base URL chứa thư mục <code>modules/js/</code> (mặc định dùng LAN / server hiện tại, hoặc dán link GitHub Raw riêng của bạn)</label>
+      <input id="modBaseUrl" type="text" value="" />
+      <label class="checkline">
+        <input id="modAllFriends" type="checkbox" />
+        Hiển thị huy hiệu Gold cho cả bạn bè trong feed (<code>all_friends=true</code>)
+      </label>
+
+      <div class="mod-box">
+        <h3>1. YangDvu VIP · Locket Gold &amp; CamUI v2 (Sạch, không 3-in-1)</h3>
+        <p>Gộp kinh nghiệm: <code>locket_camui</code> tự dò UI/Video 60s/Lenses/Photobooth mà không đóng băng <code>remote_filters</code> + RevenueCat (<code>Gold</code> &amp; <code>effect_pack_20</code>) + Badge/Unblur cục bộ (0 gửi dữ liệu ra ngoài).</p>
+        <div class="btns">
+          <button class="btn-gold" onclick="openModule('YangDvu_Locket_Gold.sgmodule', true)">Cài vào Shadowrocket</button>
+          <button class="btn-sec" onclick="copyModuleUrl('YangDvu_Locket_Gold.sgmodule')">Copy Link Module</button>
+          <button class="btn-blue" onclick="openModule('YangDvu_Locket_Gold.sgmodule', false)">Tải file .sgmodule</button>
+        </div>
+      </div>
+
+      <div class="mod-box">
+        <h3>2. YangDvu VIP · 3-in-1 (Locket Gold + YouTube No Ads/PiP + Spotify VIP)</h3>
+        <p>Thay thế sạch cho <code>Locket_YouTube.sgmodule</code>: giữ YouTube Enhance + Spotify Protobuf (bản không obfuscate) + Locket Gold/CamUI cục bộ. <em>Lưu ý: script <code>youtube.request.js</code> có dùng worker UMP của Maasea khi xem video.</em></p>
+        <div class="btns">
+          <button class="btn-gold" onclick="openModule('YangDvu_3in1_VIP.sgmodule', true)">Cài vào Shadowrocket</button>
+          <button class="btn-sec" onclick="copyModuleUrl('YangDvu_3in1_VIP.sgmodule')">Copy Link Module</button>
+          <button class="btn-blue" onclick="openModule('YangDvu_3in1_VIP.sgmodule', false)">Tải file .sgmodule</button>
+        </div>
+      </div>
+
+      <div class="mod-box">
+        <h3>3. YangDvu VIP · Sniffer &amp; Catalog Probe (Debug chỉ đọc)</h3>
+        <p>Bắt gói tin Locket tự động che Token/Password và báo khi server Locket mở tính năng/mẫu mới.</p>
+        <div class="btns">
+          <button class="btn-sec" onclick="copyModuleUrl('YangDvu_Sniffer.sgmodule')">Copy Link Module</button>
+          <button class="btn-blue" onclick="openModule('YangDvu_Sniffer.sgmodule', false)">Tải file .sgmodule</button>
+        </div>
+      </div>
+
+      <div id="modLog" class="log mono">Mẹo dùng trực tiếp trên iPhone: chạy start-lan-safe.bat, mở URL LAN bằng Safari trên iPhone cùng Wi-Fi để bấm cài trực tiếp .mobileconfig và .sgmodule.</div>
+    </div>
+  </section>
+</div>
+
+<script>
+  function switchTab(id, btn) {
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.getElementById('tab-' + id).classList.add('active');
+    btn.classList.add('active');
+  }
+
+  function logTo(id, text, isErr) {
+    const el = document.getElementById(id);
+    el.className = 'log mono ' + (isErr ? 'err' : '');
+    el.textContent = text;
+  }
+
+  function renderProfile(resolved, status) {
+    const box = document.getElementById('profileBox');
+    if (!resolved || !resolved.uid) { box.style.display = 'none'; return; }
+    box.style.display = 'flex';
+    const av = document.getElementById('pfAvatar');
+    if (resolved.avatar) { av.src = resolved.avatar; av.style.display = 'block'; }
+    else { av.style.display = 'none'; }
+    document.getElementById('pfName').textContent = (resolved.name || resolved.username || 'Locket User') + (resolved.source ? ` [${resolved.source}]` : '');
+    document.getElementById('pfUid').textContent = 'UID: ' + resolved.uid;
+    const st = document.getElementById('pfStatus');
+    if (status) {
+      st.innerHTML = status.active
+        ? `<span class="ok">ACTIVE</span> · Hạn: ${status.expires || 'Vĩnh viễn'}`
+        : `<span class="err">${status.state}</span> · ${status.reason || 'Chưa có Gold'}`;
+    } else {
+      st.textContent = '';
+    }
+  }
+
+  async function postApi(url, body) {
+    const r = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    return await r.json();
+  }
+
+  async function doResolve() {
+    const target = document.getElementById('targetInput').value.trim();
+    logTo('goldLog', 'Đang phân giải UID...');
+    const res = await postApi('/api/resolve', { target });
+    renderProfile(res.resolved, null);
+    logTo('goldLog', JSON.stringify(res, null, 2), !res.success);
+  }
+
+  async function doCheckStatus() {
+    const target = document.getElementById('targetInput').value.trim();
+    const slot = document.getElementById('slotSelect').value;
+    logTo('goldLog', 'Đang kiểm tra trạng thái Gold...');
+    const res = await postApi('/api/status', { target, slot });
+    renderProfile(res.resolved, res.status);
+    logTo('goldLog', JSON.stringify(res, null, 2), !res.success);
+  }
+
+  async function doActivate(mode) {
+    const target = document.getElementById('targetInput').value.trim();
+    const slot = document.getElementById('slotSelect').value;
+    const pulses = Number(document.getElementById('pulsesInput').value || 5);
+    logTo('goldLog', mode === 'burst' ? `Đang chạy Up Gold + Burst ${pulses}x...` : 'Đang gửi receipt Up Gold...');
+    const res = await postApi('/api/activate', { target, slot, mode, pulses });
+    renderProfile(res.resolved, res.result && res.result.status);
+    logTo('goldLog', JSON.stringify(res, null, 2), !res.success);
+  }
+
+  async function genDns(format, saveToOut) {
+    const dohUrl = document.getElementById('dohInput').value.trim();
+    const tier = document.getElementById('dnsTier').value;
+    const username = document.getElementById('dnsUser').value.trim();
+    const bypassVnBanks = document.getElementById('bypassBanks').checked;
+    logTo('dnsLog', 'Đang tạo cấu hình DNS...');
+    const res = await postApi('/api/dns/generate', { dohUrl, tier, username, bypassVnBanks, format, saveToOut });
+    if (!res.success) {
+      logTo('dnsLog', res.error || 'Lỗi tạo DNS', true);
+      return;
+    }
+    if (!saveToOut && res.content) {
+      if (format === 'mobileconfig') {
+        const q = new URLSearchParams({
+          doh: dohUrl,
+          tier,
+          bypass: bypassVnBanks ? '1' : '0',
+          user: username,
+        });
+        window.location.href = '/dns/download?' + q.toString();
+      } else {
+        const blob = new Blob([res.content], { type: 'text/plain' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = res.fileName;
+        a.click();
+      }
+    }
+    logTo('dnsLog', `Thành công: ${res.fileName}` + (res.savedPath ? `\nĐã lưu tại: ${res.savedPath}` : '') + `\nSố domain: ${res.domainCount || '-'}`);
+  }
+
+  function buildModuleUrl(modName) {
+    const base = document.getElementById('modBaseUrl').value.trim().replace(/\/+$/, '') || window.location.origin;
+    const allFriends = document.getElementById('modAllFriends').checked ? '1' : '0';
+    return `${window.location.origin}/modules/${modName}?base=${encodeURIComponent(base)}&allFriends=${allFriends}`;
+  }
+
+  function openModule(modName, deepLink) {
+    const url = buildModuleUrl(modName);
+    if (deepLink) {
+      window.location.href = 'shadowrocket://install?module=' + encodeURIComponent(url);
+    } else {
+      window.open(url, '_blank');
+    }
+    logTo('modLog', `URL Module: ${url}`);
+  }
+
+  async function copyModuleUrl(modName) {
+    const url = buildModuleUrl(modName);
+    try { await navigator.clipboard.writeText(url); } catch {}
+    logTo('modLog', `Đã copy URL Module:\n${url}`);
+  }
+
+  (async function init() {
+    document.getElementById('modBaseUrl').value = window.location.origin;
+    try {
+      const r = await fetch('/api/info');
+      const info = await r.json();
+      const sel = document.getElementById('slotSelect');
+      (info.pool || []).forEach(p => {
+        const opt = document.createElement('option');
+        opt.value = p.slot;
+        opt.textContent = `Slot ${p.name} (${p.isSandbox ? 'Sandbox' : 'Production'})`;
+        sel.appendChild(opt);
+      });
+      if (info.defaultDohUrl) document.getElementById('dohInput').value = info.defaultDohUrl;
+      if (info.runtime === 'cloudflare-workers') {
+        document.getElementById('envBadge').textContent = 'Cloudflare Workers · HTTPS 24/7';
+        const saveBtn = document.getElementById('btnSaveOut');
+        if (saveBtn) saveBtn.style.display = 'none';
+        document.getElementById('sysInfo').textContent = `Cloudflare Edge · Token Pool: ${(info.pool || []).length} slot`;
+        logTo('modLog', 'Đang chạy trên Cloudflare Workers 24/7 — có thể mở trực tiếp link này trên Safari iPhone ở bất cứ đâu để tải .mobileconfig và cài module Shadowrocket.');
+      } else {
+        const lanTxt = info.lanMode && info.lanIps && info.lanIps.length ? ` | LAN: http://${info.lanIps[0]}:${info.port}` : ' | Chỉ localhost';
+        document.getElementById('sysInfo').textContent = `Token Pool: ${(info.pool || []).length} slot | Acc mồi Firebase: ${info.seedAccountCount || 0}${lanTxt}`;
+      }
+    } catch (e) {
+      document.getElementById('sysInfo').textContent = 'Không đọc được /api/info';
+    }
+  })();
+</script>
+</body>
+</html>

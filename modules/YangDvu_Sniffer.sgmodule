@@ -1,0 +1,20 @@
+#!name=YangDvu VIP · Locket Sniffer (Read-Only)
+#!desc=Bắt gói tin api.locketcamera.com & Cloud Functions để kiểm tra badge/payload (tự che token, không sửa dữ liệu)
+#!author=YangDvu VIP
+#!system=ios
+
+[Rule]
+AND,((DOMAIN-SUFFIX,locketcamera.com),(PROTOCOL,UDP)),REJECT
+AND,((DOMAIN,us-central1-locket-4252a.cloudfunctions.net),(PROTOCOL,UDP)),REJECT
+
+[Header Rewrite]
+^https?:\/\/(api\.locketcamera\.com|us-central1-locket-4252a\.cloudfunctions\.net)\/ header-del if-none-match
+^https?:\/\/(api\.locketcamera\.com|us-central1-locket-4252a\.cloudfunctions\.net)\/ header-del if-modified-since
+
+[Script]
+ydv_sniffer_req = type=http-request,pattern=^https:\/\/(api\.locketcamera\.com|us-central1-locket-4252a\.cloudfunctions\.net)\/(?!generateFilteredImage),requires-body=1,max-size=-1,timeout=30,script-path=__BASE_URL__/modules/js/locket_sniffer.js
+ydv_sniffer_res = type=http-response,pattern=^https:\/\/(api\.locketcamera\.com|us-central1-locket-4252a\.cloudfunctions\.net)\/(?!generateFilteredImage),requires-body=1,max-size=-1,timeout=30,script-path=__BASE_URL__/modules/js/locket_sniffer.js
+ydv_catalog_probe = type=http-response,pattern=^https?:\/\/(api\.)?locketcamera\.com\/,requires-body=1,max-size=2000000,script-path=__BASE_URL__/modules/js/locket_catalog_probe.js
+
+[MITM]
+hostname = %APPEND% api.locketcamera.com, us-central1-locket-4252a.cloudfunctions.net
