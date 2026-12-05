@@ -44,6 +44,8 @@ export interface EnvConfig {
   OPENAI_API_KEY_9?: string;
   OPENAI_API_KEY_10?: string;
   OPENAI_IMAGE_MODEL?: string;
+  WORKERS_AI_MODEL?: string;
+  ADMIN_PASSWORD?: string;
   AI?: AiBinding;
   AI_CACHE?: KvNamespaceBinding;
   PORT?: string;

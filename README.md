@@ -13,12 +13,14 @@ Thư mục độc lập tổng hợp các kỹ thuật sạch nhất từ các b
   - Tier 2: OpenAI / ChatGPT multi-key (`OPENAI_API_KEYS` hoặc `OPENAI_API_KEY_1..10`), mặc định `gpt-image-1`.
   - Tier 3: Cloudflare Workers AI `@cf/black-forest-labs/flux-2-klein-4b` (fallback `@cf/black-forest-labs/flux-2-klein-9b`, không cần API key ngoài), lưu ảnh tạm vào KV `AI_CACHE` (`GET /ai-img/<id>`).
 
-## Thêm nhiều API key trên Cloudflare Workers
+## Bảo mật Admin & nạp nhiều API key trên Web / Workers
+- Khi đặt mật khẩu `ADMIN_PASSWORD` (`npx wrangler secret put ADMIN_PASSWORD` trên Workers hoặc trong `.env` khi chạy local), toàn bộ bảng điều khiển web (`/`), các API Up Gold / tạo DNS / quản lý Key đều yêu cầu đăng nhập cookie HMAC (`ydv_admin_session`), còn các endpoint cho iPhone khách (`/modules/*`, `/dns/download`, `/generateFilteredImage`, `/ai-img/*`) vẫn chạy bình thường.
+- Sau khi đăng nhập Admin, vào **Tab 4: AI Filter Studio** để dán nhiều key Gemini / OpenAI trực tiếp trên Web (lưu vĩnh viễn vào Cloudflare KV `AI_CACHE` hoặc `out/ai-keys.json` khi chạy local), hoặc nạp qua CLI:
 ```bash
+npx wrangler secret put ADMIN_PASSWORD
 npx wrangler secret put GEMINI_API_KEYS
 npx wrangler secret put OPENAI_API_KEYS
 ```
-(Nhập các key cách nhau bởi dấu phẩy hoặc xuống dòng — Worker tự xoay key nếu hết hạn/hết quota và tự nhảy sang OpenAI hoặc Cloudflare Workers AI.)
 
 ## Chạy an toàn (Node.js Permission Sandbox)
 - Chỉ localhost (trên PC): chạy `start-safe.bat` (mở `http://127.0.0.1:8787`).

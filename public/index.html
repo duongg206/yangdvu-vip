@@ -50,11 +50,11 @@
       padding: 18px; margin-bottom: 14px;
     }
     label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; font-weight: 600; }
-    input[type="text"], input[type="number"], select {
+    input[type="text"], input[type="number"], select, textarea {
       width: 100%; background: #0d1119; color: var(--text); border: 1px solid var(--border);
-      border-radius: 10px; padding: 10px 12px; font-size: 14px; outline: none;
+      border-radius: 10px; padding: 10px 12px; font-size: 14px; outline: none; font-family: inherit;
     }
-    input:focus, select:focus { border-color: var(--gold); }
+    input:focus, select:focus, textarea:focus { border-color: var(--gold); }
     .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-top: 12px; }
     .btns { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
     button, .btn-link {
@@ -100,6 +100,18 @@
       flex-direction: column; justify-content: center; align-items: center; gap: 8px;
     }
     .preview-box img { max-width: 100%; max-height: 360px; border-radius: 10px; object-fit: contain; }
+    .hdr-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .btn-sm { padding: 6px 11px; font-size: 12.5px; border-radius: 8px; }
+    .btn-danger { background: rgba(248,113,113,.15); color: var(--red); border: 1px solid rgba(248,113,113,.35); }
+    .key-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+    @media (max-width: 720px) { .key-grid { grid-template-columns: 1fr; } }
+    .key-box { background: #0d1119; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+    .key-box h4 { margin: 0 0 8px; font-size: 13px; color: var(--gold); }
+    .key-chip {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 6px 8px; border-radius: 8px; background: #131823; border: 1px solid var(--border);
+      margin-bottom: 6px; font-size: 12px;
+    }
   </style>
 </head>
 <body>
@@ -111,7 +123,10 @@
         <div class="sub" id="sysInfo">Đang tải thông tin pool...</div>
       </div>
     </div>
-    <span class="badge" id="envBadge">Localhost · Zero Telemetry</span>
+    <div class="hdr-right">
+      <span class="badge" id="envBadge">Localhost · Zero Telemetry</span>
+      <button class="btn-sec btn-sm" id="btnLogout" style="display:none" onclick="doLogout()">Đăng xuất</button>
+    </div>
   </header>
 
   <div class="tabs">
@@ -249,6 +264,39 @@
     <div class="card">
       <div class="pill-row" id="aiStatusPills">
         <span class="pill">Đang kiểm tra AI providers...</span>
+      </div>
+
+      <div class="mod-box" style="margin-top:0; margin-bottom:16px;">
+        <h3>Nạp &amp; Quản lý API Key AI trực tiếp trên Web (lưu vào KV / nội bộ)</h3>
+        <p>Thứ tự tự động chạy: <strong>Gemini (nhiều key) -&gt; OpenAI/ChatGPT (nhiều key) -&gt; Cloudflare Workers AI miễn phí</strong>. Key sau khi lưu sẽ được che bớt ký tự.</p>
+        <div class="row">
+          <div>
+            <label for="keyProvider">Chọn Provider cần nạp Key</label>
+            <select id="keyProvider">
+              <option value="gemini">Google Gemini · Tier 1 (Ưu tiên cao nhất)</option>
+              <option value="openai">OpenAI / ChatGPT · Tier 2 (Dự phòng)</option>
+            </select>
+          </div>
+          <div>
+            <label for="keyInput">Dán 1 hoặc nhiều API Key (xuống dòng hoặc dấu phẩy giữa các key)</label>
+            <textarea id="keyInput" rows="2" placeholder="Ví dụ: AIzaSy..., AIzaSy... hoặc sk-proj-..."></textarea>
+          </div>
+        </div>
+        <div class="btns">
+          <button class="btn-gold" onclick="addAiKeys()">Lưu Key lên Web</button>
+          <button class="btn-danger" onclick="clearProviderKeys()">Xóa toàn bộ Key của Provider này</button>
+        </div>
+        <div class="key-grid">
+          <div class="key-box">
+            <h4>Gemini Keys đã nạp (<span id="geminiCountLabel">0</span>)</h4>
+            <div id="geminiKeyList" class="sub">Chưa có key Gemini nào được lưu trên Web.</div>
+          </div>
+          <div class="key-box">
+            <h4>OpenAI / ChatGPT Keys đã nạp (<span id="openaiCountLabel">0</span>)</h4>
+            <div id="openaiKeyList" class="sub">Chưa có key OpenAI nào được lưu trên Web.</div>
+          </div>
+        </div>
+        <div id="keyLog" class="log mono" style="margin-top:10px;">Sẵn sàng quản lý key Gemini / OpenAI ngay trên Web.</div>
       </div>
 
       <div class="row">
@@ -503,12 +551,17 @@
     }
   }
 
+  let cachedAiPresets = [];
+
   function renderAiInfo(info) {
     const ai = info.ai || {};
+    if (Array.isArray(info.aiPresets) && info.aiPresets.length > 0) {
+      cachedAiPresets = info.aiPresets;
+    }
     const pills = [
       { label: `Gemini Keys: ${ai.geminiKeyCount || 0} (${ai.geminiModel || 'gemini-2.5-flash-image'})`, ready: (ai.geminiKeyCount || 0) > 0 },
       { label: `OpenAI / ChatGPT Keys: ${ai.openaiKeyCount || 0} (${ai.openaiModel || 'gpt-image-1'})`, ready: (ai.openaiKeyCount || 0) > 0 },
-      { label: `Workers AI Free: ${ai.workersAiAvailable ? 'Sẵn sàng' : 'Chỉ Workers'}`, ready: Boolean(ai.workersAiAvailable) },
+      { label: `Workers AI Free: ${ai.workersAiAvailable ? 'Sẵn sàng (' + (ai.workersAiModel || 'flux-2-klein-4b') + ')' : 'Chỉ Workers'}`, ready: Boolean(ai.workersAiAvailable) },
       { label: `KV Cache: ${ai.kvAvailable ? 'Sẵn sàng' : 'Local RAM'}`, ready: true }
     ];
     const box = document.getElementById('aiStatusPills');
@@ -521,20 +574,127 @@
     });
 
     const presetSel = document.getElementById('aiPreset');
-    presetSel.innerHTML = '';
-    (info.aiPresets || []).forEach(p => {
-      const opt = document.createElement('option');
-      opt.value = p.id;
-      opt.textContent = `[${p.category}] ${p.name} (${p.id})`;
-      presetSel.appendChild(opt);
+    if (presetSel.options.length === 0 && cachedAiPresets.length > 0) {
+      cachedAiPresets.forEach(p => {
+        const opt = document.createElement('option');
+        opt.value = p.id;
+        opt.textContent = `[${p.category}] ${p.name} (${p.id})`;
+        presetSel.appendChild(opt);
+      });
+    }
+  }
+
+  function renderKeyGroup(containerId, countId, list, provider, envCount) {
+    const wrap = document.getElementById(containerId);
+    const lbl = document.getElementById(countId);
+    const total = (list ? list.length : 0) + (envCount || 0);
+    lbl.textContent = envCount ? `${list.length} Web + ${envCount} Secret` : String(list.length);
+    wrap.innerHTML = '';
+    if ((!list || list.length === 0) && !envCount) {
+      wrap.textContent = 'Chưa có key nào được lưu.';
+      wrap.className = 'sub';
+      return;
+    }
+    wrap.className = '';
+    (list || []).forEach(item => {
+      const chip = document.createElement('div');
+      chip.className = 'key-chip mono';
+      const span = document.createElement('span');
+      span.textContent = item.masked;
+      const btn = document.createElement('button');
+      btn.className = 'btn-danger btn-sm';
+      btn.textContent = 'Xóa';
+      btn.onclick = () => deleteAiKey(provider, item.id, false);
+      chip.appendChild(span);
+      chip.appendChild(btn);
+      wrap.appendChild(chip);
     });
+    if (envCount > 0) {
+      const note = document.createElement('div');
+      note.className = 'sub';
+      note.textContent = `+ ${envCount} key từ Secret/Env (ẩn)`;
+      wrap.appendChild(note);
+    }
+  }
+
+  function renderAiKeys(keysData) {
+    if (!keysData) return;
+    renderKeyGroup('geminiKeyList', 'geminiCountLabel', keysData.gemini || [], 'gemini', keysData.envGeminiCount || 0);
+    renderKeyGroup('openaiKeyList', 'openaiCountLabel', keysData.openai || [], 'openai', keysData.envOpenaiCount || 0);
+  }
+
+  async function refreshAiKeys() {
+    const r = await fetch('/api/ai/keys');
+    if (r.status === 401) { window.location.reload(); return; }
+    const res = await r.json();
+    if (res.success) {
+      renderAiKeys(res.keys);
+      if (res.ai) renderAiInfo({ ai: res.ai });
+    }
+  }
+
+  async function addAiKeys() {
+    const provider = document.getElementById('keyProvider').value;
+    const keys = document.getElementById('keyInput').value.trim();
+    if (!keys) {
+      logTo('keyLog', 'Hãy dán ít nhất 1 API key vào ô trước khi bấm Lưu.', true);
+      return;
+    }
+    logTo('keyLog', 'Đang lưu key...');
+    const r = await fetch('/api/ai/keys', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider, keys })
+    });
+    if (r.status === 401) { window.location.reload(); return; }
+    const res = await r.json();
+    if (!r.ok || !res.success) {
+      logTo('keyLog', res.error || JSON.stringify(res), true);
+      return;
+    }
+    document.getElementById('keyInput').value = '';
+    renderAiKeys(res.keys);
+    if (res.ai) renderAiInfo({ ai: res.ai });
+    logTo('keyLog', `Đã lưu ${res.added || 0} key mới cho ${provider.toUpperCase()} (bỏ qua trùng: ${res.skippedDuplicates || 0}) -> Storage: ${res.storage}.`);
+  }
+
+  async function deleteAiKey(provider, id, clearAll) {
+    logTo('keyLog', 'Đang xóa key...');
+    const r = await fetch('/api/ai/keys', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider, id, clearAll })
+    });
+    if (r.status === 401) { window.location.reload(); return; }
+    const res = await r.json();
+    if (!r.ok || !res.success) {
+      logTo('keyLog', res.error || JSON.stringify(res), true);
+      return;
+    }
+    renderAiKeys(res.keys);
+    if (res.ai) renderAiInfo({ ai: res.ai });
+    logTo('keyLog', `Đã xóa ${res.removed || 0} key khỏi ${provider.toUpperCase()}.`);
+  }
+
+  async function clearProviderKeys() {
+    const provider = document.getElementById('keyProvider').value;
+    await deleteAiKey(provider, undefined, true);
+  }
+
+  async function doLogout() {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    window.location.reload();
   }
 
   (async function init() {
     document.getElementById('modBaseUrl').value = window.location.origin;
     try {
       const r = await fetch('/api/info');
+      if (r.status === 401) { window.location.reload(); return; }
       const info = await r.json();
+      if (info.authEnabled) {
+        document.getElementById('btnLogout').style.display = 'inline-block';
+      }
       const sel = document.getElementById('slotSelect');
       (info.pool || []).forEach(p => {
         const opt = document.createElement('option');
@@ -543,9 +703,10 @@
         sel.appendChild(opt);
       });
       renderAiInfo(info);
+      await refreshAiKeys();
       if (info.defaultDohUrl) document.getElementById('dohInput').value = info.defaultDohUrl;
       if (info.runtime === 'cloudflare-workers') {
-        document.getElementById('envBadge').textContent = 'Cloudflare Workers · HTTPS 24/7';
+        document.getElementById('envBadge').textContent = info.authEnabled ? 'CF Workers · Admin Locked' : 'Cloudflare Workers · HTTPS 24/7';
         const saveBtn = document.getElementById('btnSaveOut');
         if (saveBtn) saveBtn.style.display = 'none';
         document.getElementById('sysInfo').textContent = `Cloudflare Edge · Token Pool: ${(info.pool || []).length} slot`;

@@ -1,3 +1,4 @@
+import { collectProviderKeys, type StoredAiKeys } from './aiKeyStore.js';
 import { resolveAiPrompt } from './aiPrompts.js';
 import type { EnvConfig } from './types.js';
 
@@ -48,47 +49,17 @@ const WORKERS_AI_PRIMARY_MODEL = '@cf/black-forest-labs/flux-2-klein-4b';
 const WORKERS_AI_FALLBACK_MODEL = '@cf/black-forest-labs/flux-2-klein-9b';
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
-function parseKeyList(raw: unknown): string[] {
-  if (typeof raw !== 'string' || !raw.trim()) return [];
-  return raw
-    .split(/[\r\n,;\s]+/)
-    .map((s) => s.trim())
-    .filter((s) => s.length >= 12 && !s.startsWith('...'));
+export function collectGeminiKeys(env: EnvConfig, storedKeys?: StoredAiKeys): string[] {
+  return collectProviderKeys(env, 'GEMINI_API_KEY', storedKeys?.gemini || []);
 }
 
-export function collectGeminiKeys(env: EnvConfig): string[] {
-  const seen = new Set<string>();
-  const add = (val: unknown) => {
-    for (const key of parseKeyList(val)) {
-      if (!seen.has(key)) seen.add(key);
-    }
-  };
-  add(env.GEMINI_API_KEY);
-  add(env.GEMINI_API_KEYS);
-  for (let i = 1; i <= 10; i++) {
-    add(env[`GEMINI_API_KEY_${i}`]);
-  }
-  return Array.from(seen);
+export function collectOpenAiKeys(env: EnvConfig, storedKeys?: StoredAiKeys): string[] {
+  return collectProviderKeys(env, 'OPENAI_API_KEY', storedKeys?.openai || []);
 }
 
-export function collectOpenAiKeys(env: EnvConfig): string[] {
-  const seen = new Set<string>();
-  const add = (val: unknown) => {
-    for (const key of parseKeyList(val)) {
-      if (!seen.has(key)) seen.add(key);
-    }
-  };
-  add(env.OPENAI_API_KEY);
-  add(env.OPENAI_API_KEYS);
-  for (let i = 1; i <= 10; i++) {
-    add(env[`OPENAI_API_KEY_${i}`]);
-  }
-  return Array.from(seen);
-}
-
-export function getAiStatusSummary(env: EnvConfig): AiStatusSummary {
-  const geminiKeys = collectGeminiKeys(env);
-  const openaiKeys = collectOpenAiKeys(env);
+export function getAiStatusSummary(env: EnvConfig, storedKeys?: StoredAiKeys): AiStatusSummary {
+  const geminiKeys = collectGeminiKeys(env, storedKeys);
+  const openaiKeys = collectOpenAiKeys(env, storedKeys);
   const workersAiAvailable = Boolean(env.AI && typeof env.AI.run === 'function');
   const kvAvailable = Boolean(env.AI_CACHE && typeof env.AI_CACHE.put === 'function');
   const customWorkersModel = typeof env.WORKERS_AI_MODEL === 'string' && env.WORKERS_AI_MODEL.trim()
@@ -97,8 +68,8 @@ export function getAiStatusSummary(env: EnvConfig): AiStatusSummary {
   return {
     geminiKeyCount: geminiKeys.length,
     openaiKeyCount: openaiKeys.length,
-    geminiModel: (env.GEMINI_IMAGE_MODEL || '').trim() || DEFAULT_GEMINI_MODEL,
-    openaiModel: (env.OPENAI_IMAGE_MODEL || '').trim() || DEFAULT_OPENAI_MODEL,
+    geminiModel: storedKeys?.geminiModel || (env.GEMINI_IMAGE_MODEL || '').trim() || DEFAULT_GEMINI_MODEL,
+    openaiModel: storedKeys?.openaiModel || (env.OPENAI_IMAGE_MODEL || '').trim() || DEFAULT_OPENAI_MODEL,
     workersAiAvailable,
     workersAiModel: customWorkersModel,
     kvAvailable,
@@ -533,7 +504,11 @@ async function tryWorkersAiModelOnce(
   }
 }
 
-export async function runAiImageEdit(env: EnvConfig, input: AiEditInput): Promise<AiEditResult> {
+export async function runAiImageEdit(
+  env: EnvConfig,
+  input: AiEditInput,
+  storedKeys?: StoredAiKeys,
+): Promise<AiEditResult> {
   const { canonicalFilterId, prompt } = resolveAiPrompt({
     filterId: input.filterId,
     prompt: input.prompt,
@@ -542,10 +517,10 @@ export async function runAiImageEdit(env: EnvConfig, input: AiEditInput): Promis
   const attempts: AiAttemptLog[] = [];
   const imageB64 = bytesToBase64(input.imageBytes);
 
-  const geminiKeys = collectGeminiKeys(env);
-  const openaiKeys = collectOpenAiKeys(env);
-  const primaryGeminiModel = (env.GEMINI_IMAGE_MODEL || '').trim() || DEFAULT_GEMINI_MODEL;
-  const openaiModel = (env.OPENAI_IMAGE_MODEL || '').trim() || DEFAULT_OPENAI_MODEL;
+  const geminiKeys = collectGeminiKeys(env, storedKeys);
+  const openaiKeys = collectOpenAiKeys(env, storedKeys);
+  const primaryGeminiModel = storedKeys?.geminiModel || (env.GEMINI_IMAGE_MODEL || '').trim() || DEFAULT_GEMINI_MODEL;
+  const openaiModel = storedKeys?.openaiModel || (env.OPENAI_IMAGE_MODEL || '').trim() || DEFAULT_OPENAI_MODEL;
 
   const tryGeminiChain = pref === 'auto' || pref === 'gemini';
   const tryOpenAiChain = pref === 'auto' || pref === 'openai';

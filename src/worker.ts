@@ -5,7 +5,17 @@ import {
   parseFilterRequest,
   runAiImageEdit,
 } from './core/aiEngine.js';
+import { loadKvAiKeys, processAiKeyRequest, saveKvAiKeys } from './core/aiKeyStore.js';
 import { AI_FILTER_PRESETS } from './core/aiPrompts.js';
+import {
+  buildClearSessionCookie,
+  buildSessionSetCookie,
+  createSessionToken,
+  isAuthEnabled,
+  isAuthorizedRequest,
+  LOGIN_HTML,
+  verifyAdminPassword,
+} from './core/auth.js';
 import {
   burstResyncWithPool,
   checkStatus,
@@ -92,7 +102,9 @@ export default {
         : 'https://api.revenuecat.com';
 
     try {
-      if (request.method === 'OPTIONS' && (pathname === '/generateFilteredImage' || pathname === '/api/ai/edit' || pathname.startsWith('/ai-img/'))) {
+      const isHttps = reqUrl.protocol === 'https:';
+
+      if (request.method === 'OPTIONS' && (pathname === '/generateFilteredImage' || pathname.startsWith('/ai-img/'))) {
         return new Response(null, {
           status: 204,
           headers: {
@@ -103,31 +115,36 @@ export default {
         });
       }
 
-      if (request.method === 'GET' && pathname === '/') {
-        return textResponse(200, 'text/html; charset=utf-8', INDEX_HTML);
+      if (request.method === 'POST' && pathname === '/api/auth/login') {
+        if (!isAuthEnabled(env)) {
+          return jsonResponse(200, { success: true, authEnabled: false });
+        }
+        const body = await readJsonBody(request);
+        const password = typeof body.password === 'string' ? body.password : '';
+        const ok = await verifyAdminPassword(password, String(env.ADMIN_PASSWORD || ''));
+        if (!ok) {
+          return jsonResponse(401, { success: false, error: 'Sai mật khẩu Admin.' });
+        }
+        const token = await createSessionToken(String(env.ADMIN_PASSWORD || ''));
+        return jsonResponse(
+          200,
+          { success: true, authEnabled: true },
+          { 'Set-Cookie': buildSessionSetCookie(token, isHttps) },
+        );
       }
 
-      if (request.method === 'GET' && pathname === '/api/info') {
-        const pool = getTokenPoolSummary(env);
-        return jsonResponse(200, {
-          success: true,
-          app: 'YangDvu VIP',
-          runtime: 'cloudflare-workers',
-          port: 443,
-          lanMode: false,
-          lanIps: [],
-          defaultDohUrl: typeof env.DNS_DOH_URL === 'string' ? env.DNS_DOH_URL.trim() : '',
-          retentionCheckMs: Number(env.LOCKET_RETENTION_CHECK_MS ?? 1100) || 1100,
-          seedAccountCount: 0,
-          pool,
-          ai: getAiStatusSummary(env),
-          aiPresets: AI_FILTER_PRESETS,
-        });
+      if (request.method === 'POST' && pathname === '/api/auth/logout') {
+        return jsonResponse(
+          200,
+          { success: true },
+          { 'Set-Cookie': buildClearSessionCookie(isHttps) },
+        );
       }
 
-      if (request.method === 'POST' && (pathname === '/generateFilteredImage' || pathname === '/api/ai/edit')) {
+      if (request.method === 'POST' && pathname === '/generateFilteredImage') {
+        const storedKeys = await loadKvAiKeys(env);
         const input = await parseFilterRequest(request);
-        const result = await runAiImageEdit(env, input);
+        const result = await runAiImageEdit(env, input, storedKeys);
         const id = crypto.randomUUID().replace(/-/g, '');
         let storage: 'kv' | 'data-uri' = 'data-uri';
         let outputUrl = '';
@@ -159,11 +176,6 @@ export default {
           attempts: result.attempts,
           storage,
         });
-        if (pathname === '/api/ai/edit') {
-          payload.imageDataUri = dataUri;
-          payload.promptUsed = result.promptUsed;
-          payload.outputBytes = result.imageBytes.length;
-        }
         return jsonResponse(200, payload, { 'Access-Control-Allow-Origin': '*' });
       }
 
@@ -191,6 +203,150 @@ export default {
             'Access-Control-Allow-Origin': '*',
           },
         });
+      }
+
+      if (request.method === 'GET' && pathname === '/dns/download') {
+        const dohUrl = (reqUrl.searchParams.get('doh') || '').trim();
+        const tier: DnsProfileTier = reqUrl.searchParams.get('tier') === 'basic' ? 'basic' : 'vip';
+        const bypassVnBanks = reqUrl.searchParams.get('bypass') === '1';
+        const username = (reqUrl.searchParams.get('user') || '').trim().replace(/[^a-zA-Z0-9_.-]/g, '');
+
+        if (!validateHttpsUrl(dohUrl)) {
+          return textResponse(400, 'text/plain; charset=utf-8', 'DoH URL không hợp lệ.');
+        }
+        const generated = buildSplitDnsMobileconfig({
+          dohUrl,
+          tier,
+          username: username || undefined,
+          bypassVnBanks,
+        });
+        return textResponse(
+          200,
+          'application/x-apple-aspen-config; charset=utf-8',
+          generated.xml,
+          generated.fileName,
+        );
+      }
+
+      if (request.method === 'GET' && pathname.startsWith('/modules/js/')) {
+        const scriptName = pathname.slice('/modules/js/'.length);
+        if (!Object.prototype.hasOwnProperty.call(MODULE_SCRIPTS, scriptName)) {
+          return textResponse(404, 'text/plain; charset=utf-8', 'Script not found');
+        }
+        let body = MODULE_SCRIPTS[scriptName];
+        if (scriptName === 'locket_ai_filter.js') {
+          const baseUrl = sanitizeBaseUrl(reqUrl.searchParams.get('base'), reqUrl.origin);
+          body = body.replace(/__BASE_URL__/g, baseUrl);
+        }
+        return textResponse(200, 'application/javascript; charset=utf-8', body);
+      }
+
+      if (request.method === 'GET' && pathname.startsWith('/modules/')) {
+        const modName = pathname.slice('/modules/'.length);
+        if (!Object.prototype.hasOwnProperty.call(MODULES, modName)) {
+          return textResponse(404, 'text/plain; charset=utf-8', 'Module not found');
+        }
+        const baseUrl = sanitizeBaseUrl(reqUrl.searchParams.get('base'), reqUrl.origin);
+        const allFriends = reqUrl.searchParams.get('allFriends') === '1';
+        let content = MODULES[modName]
+          .replace(/__BASE_URL_ENC__/g, encodeURIComponent(baseUrl))
+          .replace(/__BASE_URL__/g, baseUrl);
+        if (allFriends) {
+          content = content.replace('argument="all_friends=false"', 'argument="all_friends=true"');
+        }
+        return textResponse(200, 'text/plain; charset=utf-8', content, modName);
+      }
+
+      // --- Admin Authentication Gate ---
+      const authorized = await isAuthorizedRequest(env, request.headers.get('cookie'));
+      if (!authorized) {
+        if (request.method === 'GET' && pathname === '/') {
+          return textResponse(200, 'text/html; charset=utf-8', LOGIN_HTML);
+        }
+        return jsonResponse(401, {
+          success: false,
+          authRequired: true,
+          error: 'Chưa đăng nhập Admin.',
+        });
+      }
+
+      if (request.method === 'GET' && pathname === '/') {
+        return textResponse(200, 'text/html; charset=utf-8', INDEX_HTML);
+      }
+
+      if (request.method === 'GET' && pathname === '/api/info') {
+        const pool = getTokenPoolSummary(env);
+        const storedKeys = await loadKvAiKeys(env);
+        return jsonResponse(200, {
+          success: true,
+          app: 'YangDvu VIP',
+          runtime: 'cloudflare-workers',
+          authEnabled: isAuthEnabled(env),
+          port: 443,
+          lanMode: false,
+          lanIps: [],
+          defaultDohUrl: typeof env.DNS_DOH_URL === 'string' ? env.DNS_DOH_URL.trim() : '',
+          retentionCheckMs: Number(env.LOCKET_RETENTION_CHECK_MS ?? 1100) || 1100,
+          seedAccountCount: 0,
+          pool,
+          ai: getAiStatusSummary(env, storedKeys),
+          aiPresets: AI_FILTER_PRESETS,
+        });
+      }
+
+      if (pathname === '/api/ai/keys' && (request.method === 'GET' || request.method === 'POST' || request.method === 'DELETE')) {
+        const body = request.method === 'GET' ? undefined : await readJsonBody(request);
+        const out = await processAiKeyRequest({
+          method: request.method,
+          body,
+          env,
+          storage: 'kv',
+          loadKeys: () => loadKvAiKeys(env),
+          saveKeys: (data) => saveKvAiKeys(env, data),
+        });
+        out.payload.ai = getAiStatusSummary(env, out.nextStored);
+        return jsonResponse(out.status, out.payload);
+      }
+
+      if (request.method === 'POST' && pathname === '/api/ai/edit') {
+        const storedKeys = await loadKvAiKeys(env);
+        const input = await parseFilterRequest(request);
+        const result = await runAiImageEdit(env, input, storedKeys);
+        const id = crypto.randomUUID().replace(/-/g, '');
+        let storage: 'kv' | 'data-uri' = 'data-uri';
+        let outputUrl = '';
+
+        if (env.AI_CACHE && typeof env.AI_CACHE.put === 'function') {
+          try {
+            const copy = new Uint8Array(result.imageBytes.byteLength);
+            copy.set(result.imageBytes);
+            await env.AI_CACHE.put(`${AI_IMG_PREFIX}${id}`, copy.buffer, {
+              expirationTtl: AI_IMG_TTL_SECONDS,
+              metadata: { contentType: result.mimeType },
+            });
+            storage = 'kv';
+            outputUrl = `${reqUrl.origin}/ai-img/${id}`;
+          } catch {
+            storage = 'data-uri';
+          }
+        }
+
+        const dataUri = `data:${result.mimeType};base64,${bytesToBase64(result.imageBytes)}`;
+        if (!outputUrl) {
+          outputUrl = dataUri;
+        }
+
+        const payload = buildLocketFilterResponse(outputUrl, {
+          provider: result.provider,
+          model: result.model,
+          canonicalFilterId: result.canonicalFilterId,
+          attempts: result.attempts,
+          storage,
+        });
+        payload.imageDataUri = dataUri;
+        payload.promptUsed = result.promptUsed;
+        payload.outputBytes = result.imageBytes.length;
+        return jsonResponse(200, payload);
       }
 
       if (request.method === 'POST' && pathname === '/api/resolve') {
@@ -283,58 +439,6 @@ export default {
           domainCount: generated.domainCount,
           content: generated.xml,
         });
-      }
-
-      if (request.method === 'GET' && pathname === '/dns/download') {
-        const dohUrl = (reqUrl.searchParams.get('doh') || '').trim();
-        const tier: DnsProfileTier = reqUrl.searchParams.get('tier') === 'basic' ? 'basic' : 'vip';
-        const bypassVnBanks = reqUrl.searchParams.get('bypass') === '1';
-        const username = (reqUrl.searchParams.get('user') || '').trim().replace(/[^a-zA-Z0-9_.-]/g, '');
-
-        if (!validateHttpsUrl(dohUrl)) {
-          return textResponse(400, 'text/plain; charset=utf-8', 'DoH URL không hợp lệ.');
-        }
-        const generated = buildSplitDnsMobileconfig({
-          dohUrl,
-          tier,
-          username: username || undefined,
-          bypassVnBanks,
-        });
-        return textResponse(
-          200,
-          'application/x-apple-aspen-config; charset=utf-8',
-          generated.xml,
-          generated.fileName
-        );
-      }
-
-      if (request.method === 'GET' && pathname.startsWith('/modules/js/')) {
-        const scriptName = pathname.slice('/modules/js/'.length);
-        if (!Object.prototype.hasOwnProperty.call(MODULE_SCRIPTS, scriptName)) {
-          return textResponse(404, 'text/plain; charset=utf-8', 'Script not found');
-        }
-        let body = MODULE_SCRIPTS[scriptName];
-        if (scriptName === 'locket_ai_filter.js') {
-          const baseUrl = sanitizeBaseUrl(reqUrl.searchParams.get('base'), reqUrl.origin);
-          body = body.replace(/__BASE_URL__/g, baseUrl);
-        }
-        return textResponse(200, 'application/javascript; charset=utf-8', body);
-      }
-
-      if (request.method === 'GET' && pathname.startsWith('/modules/')) {
-        const modName = pathname.slice('/modules/'.length);
-        if (!Object.prototype.hasOwnProperty.call(MODULES, modName)) {
-          return textResponse(404, 'text/plain; charset=utf-8', 'Module not found');
-        }
-        const baseUrl = sanitizeBaseUrl(reqUrl.searchParams.get('base'), reqUrl.origin);
-        const allFriends = reqUrl.searchParams.get('allFriends') === '1';
-        let content = MODULES[modName]
-          .replace(/__BASE_URL_ENC__/g, encodeURIComponent(baseUrl))
-          .replace(/__BASE_URL__/g, baseUrl);
-        if (allFriends) {
-          content = content.replace('argument="all_friends=false"', 'argument="all_friends=true"');
-        }
-        return textResponse(200, 'text/plain; charset=utf-8', content, modName);
       }
 
       return jsonResponse(404, { success: false, error: 'Endpoint không tồn tại.' });

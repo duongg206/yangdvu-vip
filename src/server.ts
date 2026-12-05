@@ -10,7 +10,22 @@ import {
   parseFilterRequest,
   runAiImageEdit,
 } from './core/aiEngine.js';
+import {
+  emptyStoredAiKeys,
+  normalizeStoredAiKeys,
+  processAiKeyRequest,
+  type StoredAiKeys,
+} from './core/aiKeyStore.js';
 import { AI_FILTER_PRESETS } from './core/aiPrompts.js';
+import {
+  buildClearSessionCookie,
+  buildSessionSetCookie,
+  createSessionToken,
+  isAuthEnabled,
+  isAuthorizedRequest,
+  LOGIN_HTML,
+  verifyAdminPassword,
+} from './core/auth.js';
 import {
   burstResyncWithPool,
   checkStatus,
@@ -114,11 +129,34 @@ function getLanIps(): string[] {
   return ips;
 }
 
-function sendJson(res: http.ServerResponse, status: number, payload: unknown): void {
+const LOCAL_AI_KEYS_PATH = path.join(APP_ROOT, 'out', 'ai-keys.json');
+
+async function loadLocalAiKeys(): Promise<StoredAiKeys> {
+  try {
+    if (!fs.existsSync(LOCAL_AI_KEYS_PATH)) return emptyStoredAiKeys();
+    const raw = JSON.parse(fs.readFileSync(LOCAL_AI_KEYS_PATH, 'utf8'));
+    return normalizeStoredAiKeys(raw);
+  } catch {
+    return emptyStoredAiKeys();
+  }
+}
+
+async function saveLocalAiKeys(data: StoredAiKeys): Promise<void> {
+  fs.mkdirSync(path.dirname(LOCAL_AI_KEYS_PATH), { recursive: true });
+  fs.writeFileSync(LOCAL_AI_KEYS_PATH, JSON.stringify(data, null, 2), 'utf8');
+}
+
+function sendJson(
+  res: http.ServerResponse,
+  status: number,
+  payload: unknown,
+  extraHeaders?: Record<string, string>,
+): void {
   const body = JSON.stringify(payload);
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
+    ...(extraHeaders || {}),
   });
   res.end(body);
 }
@@ -220,35 +258,49 @@ const server = http.createServer(async (req, res) => {
   const pathname = reqUrl.pathname;
 
   try {
-    if (req.method === 'GET' && pathname === '/') {
-      const htmlPath = path.join(APP_ROOT, 'public', 'index.html');
-      const html = fs.readFileSync(htmlPath, 'utf8');
-      sendText(res, 200, 'text/html; charset=utf-8', html);
+    const isHttps = req.headers['x-forwarded-proto'] === 'https';
+
+    if (req.method === 'OPTIONS' && (pathname === '/generateFilteredImage' || pathname.startsWith('/ai-img/'))) {
+      res.writeHead(204, {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-YangDvu-Module',
+      });
+      res.end();
       return;
     }
 
-    if (req.method === 'GET' && pathname === '/api/info') {
-      const pool = getTokenPoolSummary(env);
-      sendJson(res, 200, {
-        success: true,
-        app: 'YangDvu VIP',
-        port,
-        lanMode: cliOpts.lan,
-        lanIps: getLanIps(),
-        defaultDohUrl: typeof env.DNS_DOH_URL === 'string' ? env.DNS_DOH_URL.trim() : '',
-        retentionCheckMs: Number(env.LOCKET_RETENTION_CHECK_MS ?? 1100) || 1100,
-        seedAccountCount: seedAccounts.length,
-        pool,
-        ai: getAiStatusSummary(env),
-        aiPresets: AI_FILTER_PRESETS,
+    if (req.method === 'POST' && pathname === '/api/auth/login') {
+      if (!isAuthEnabled(env)) {
+        sendJson(res, 200, { success: true, authEnabled: false });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const password = typeof body.password === 'string' ? body.password : '';
+      const ok = await verifyAdminPassword(password, String(env.ADMIN_PASSWORD || ''));
+      if (!ok) {
+        sendJson(res, 401, { success: false, error: 'Sai mật khẩu Admin.' });
+        return;
+      }
+      const token = await createSessionToken(String(env.ADMIN_PASSWORD || ''));
+      sendJson(res, 200, { success: true, authEnabled: true }, {
+        'Set-Cookie': buildSessionSetCookie(token, isHttps),
       });
       return;
     }
 
-    if (req.method === 'POST' && (pathname === '/generateFilteredImage' || pathname === '/api/ai/edit')) {
+    if (req.method === 'POST' && pathname === '/api/auth/logout') {
+      sendJson(res, 200, { success: true }, {
+        'Set-Cookie': buildClearSessionCookie(isHttps),
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/generateFilteredImage') {
+      const storedKeys = await loadLocalAiKeys();
       const webReq = await toWebRequest(req, reqUrl.toString());
       const input = await parseFilterRequest(webReq);
-      const result = await runAiImageEdit(env, input);
+      const result = await runAiImageEdit(env, input, storedKeys);
       const id = storeLocalAiImage(result.imageBytes, result.mimeType);
       const origin = `http://${req.headers.host || `127.0.0.1:${port}`}`;
       const outputUrl = `${origin}/ai-img/${id}`;
@@ -259,11 +311,6 @@ const server = http.createServer(async (req, res) => {
         attempts: result.attempts,
         storage: 'memory',
       });
-      if (pathname === '/api/ai/edit') {
-        payload.imageDataUri = `data:${result.mimeType};base64,${bytesToBase64(result.imageBytes)}`;
-        payload.promptUsed = result.promptUsed;
-        payload.outputBytes = result.imageBytes.length;
-      }
       sendJson(res, 200, payload);
       return;
     }
@@ -286,6 +333,146 @@ const server = http.createServer(async (req, res) => {
         'Access-Control-Allow-Origin': '*',
       });
       res.end(Buffer.from(cached.bytes));
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/dns/download') {
+      const dohUrl = (reqUrl.searchParams.get('doh') || '').trim();
+      const tier: DnsProfileTier = reqUrl.searchParams.get('tier') === 'basic' ? 'basic' : 'vip';
+      const bypassVnBanks = reqUrl.searchParams.get('bypass') === '1';
+      const username = (reqUrl.searchParams.get('user') || '').trim().replace(/[^a-zA-Z0-9_.-]/g, '');
+
+      if (!validateHttpsUrl(dohUrl)) {
+        sendText(res, 400, 'text/plain; charset=utf-8', 'DoH URL không hợp lệ.');
+        return;
+      }
+      const generated = buildSplitDnsMobileconfig({
+        dohUrl,
+        tier,
+        username: username || undefined,
+        bypassVnBanks,
+      });
+      sendText(
+        res,
+        200,
+        'application/x-apple-aspen-config; charset=utf-8',
+        generated.xml,
+        generated.fileName,
+      );
+      return;
+    }
+
+    if (req.method === 'GET' && pathname.startsWith('/modules/js/')) {
+      const scriptName = pathname.slice('/modules/js/'.length);
+      if (!ALLOW_JS_SCRIPTS.has(scriptName)) {
+        sendText(res, 404, 'text/plain; charset=utf-8', 'Script not found');
+        return;
+      }
+      const fullPath = path.join(APP_ROOT, 'modules', 'js', scriptName);
+      let content = fs.readFileSync(fullPath, 'utf8');
+      if (scriptName === 'locket_ai_filter.js') {
+        const baseUrl = sanitizeBaseUrl(reqUrl.searchParams.get('base'), req);
+        content = content.replace(/__BASE_URL__/g, baseUrl);
+      }
+      sendText(res, 200, 'application/javascript; charset=utf-8', content);
+      return;
+    }
+
+    if (req.method === 'GET' && pathname.startsWith('/modules/')) {
+      const modName = pathname.slice('/modules/'.length);
+      if (!ALLOW_MODULES.has(modName)) {
+        sendText(res, 404, 'text/plain; charset=utf-8', 'Module not found');
+        return;
+      }
+      const baseUrl = sanitizeBaseUrl(reqUrl.searchParams.get('base'), req);
+      const allFriends = reqUrl.searchParams.get('allFriends') === '1';
+      let content = fs.readFileSync(path.join(APP_ROOT, 'modules', modName), 'utf8');
+      content = content
+        .replace(/__BASE_URL_ENC__/g, encodeURIComponent(baseUrl))
+        .replace(/__BASE_URL__/g, baseUrl);
+      if (allFriends) {
+        content = content.replace('argument="all_friends=false"', 'argument="all_friends=true"');
+      }
+      sendText(res, 200, 'text/plain; charset=utf-8', content, modName);
+      return;
+    }
+
+    // --- Admin Authentication Gate ---
+    const authorized = await isAuthorizedRequest(env, req.headers.cookie);
+    if (!authorized) {
+      if (req.method === 'GET' && pathname === '/') {
+        sendText(res, 200, 'text/html; charset=utf-8', LOGIN_HTML);
+        return;
+      }
+      sendJson(res, 401, {
+        success: false,
+        authRequired: true,
+        error: 'Chưa đăng nhập Admin.',
+      });
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/') {
+      const htmlPath = path.join(APP_ROOT, 'public', 'index.html');
+      const html = fs.readFileSync(htmlPath, 'utf8');
+      sendText(res, 200, 'text/html; charset=utf-8', html);
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/api/info') {
+      const pool = getTokenPoolSummary(env);
+      const storedKeys = await loadLocalAiKeys();
+      sendJson(res, 200, {
+        success: true,
+        app: 'YangDvu VIP',
+        authEnabled: isAuthEnabled(env),
+        port,
+        lanMode: cliOpts.lan,
+        lanIps: getLanIps(),
+        defaultDohUrl: typeof env.DNS_DOH_URL === 'string' ? env.DNS_DOH_URL.trim() : '',
+        retentionCheckMs: Number(env.LOCKET_RETENTION_CHECK_MS ?? 1100) || 1100,
+        seedAccountCount: seedAccounts.length,
+        pool,
+        ai: getAiStatusSummary(env, storedKeys),
+        aiPresets: AI_FILTER_PRESETS,
+      });
+      return;
+    }
+
+    if (pathname === '/api/ai/keys' && (req.method === 'GET' || req.method === 'POST' || req.method === 'DELETE')) {
+      const body = req.method === 'GET' ? undefined : await readJsonBody(req);
+      const out = await processAiKeyRequest({
+        method: req.method,
+        body,
+        env,
+        storage: 'local-file',
+        loadKeys: loadLocalAiKeys,
+        saveKeys: saveLocalAiKeys,
+      });
+      out.payload.ai = getAiStatusSummary(env, out.nextStored);
+      sendJson(res, out.status, out.payload);
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/api/ai/edit') {
+      const storedKeys = await loadLocalAiKeys();
+      const webReq = await toWebRequest(req, reqUrl.toString());
+      const input = await parseFilterRequest(webReq);
+      const result = await runAiImageEdit(env, input, storedKeys);
+      const id = storeLocalAiImage(result.imageBytes, result.mimeType);
+      const origin = `http://${req.headers.host || `127.0.0.1:${port}`}`;
+      const outputUrl = `${origin}/ai-img/${id}`;
+      const payload = buildLocketFilterResponse(outputUrl, {
+        provider: result.provider,
+        model: result.model,
+        canonicalFilterId: result.canonicalFilterId,
+        attempts: result.attempts,
+        storage: 'memory',
+      });
+      payload.imageDataUri = `data:${result.mimeType};base64,${bytesToBase64(result.imageBytes)}`;
+      payload.promptUsed = result.promptUsed;
+      payload.outputBytes = result.imageBytes.length;
+      sendJson(res, 200, payload);
       return;
     }
 
@@ -407,67 +594,6 @@ const server = http.createServer(async (req, res) => {
         content: generated.xml,
         savedPath,
       });
-      return;
-    }
-
-    if (req.method === 'GET' && pathname === '/dns/download') {
-      const dohUrl = (reqUrl.searchParams.get('doh') || '').trim();
-      const tier: DnsProfileTier = reqUrl.searchParams.get('tier') === 'basic' ? 'basic' : 'vip';
-      const bypassVnBanks = reqUrl.searchParams.get('bypass') === '1';
-      const username = (reqUrl.searchParams.get('user') || '').trim().replace(/[^a-zA-Z0-9_.-]/g, '');
-
-      if (!validateHttpsUrl(dohUrl)) {
-        sendText(res, 400, 'text/plain; charset=utf-8', 'DoH URL không hợp lệ.');
-        return;
-      }
-      const generated = buildSplitDnsMobileconfig({
-        dohUrl,
-        tier,
-        username: username || undefined,
-        bypassVnBanks,
-      });
-      sendText(
-        res,
-        200,
-        'application/x-apple-aspen-config; charset=utf-8',
-        generated.xml,
-        generated.fileName
-      );
-      return;
-    }
-
-    if (req.method === 'GET' && pathname.startsWith('/modules/js/')) {
-      const scriptName = pathname.slice('/modules/js/'.length);
-      if (!ALLOW_JS_SCRIPTS.has(scriptName)) {
-        sendText(res, 404, 'text/plain; charset=utf-8', 'Script not found');
-        return;
-      }
-      const fullPath = path.join(APP_ROOT, 'modules', 'js', scriptName);
-      let content = fs.readFileSync(fullPath, 'utf8');
-      if (scriptName === 'locket_ai_filter.js') {
-        const baseUrl = sanitizeBaseUrl(reqUrl.searchParams.get('base'), req);
-        content = content.replace(/__BASE_URL__/g, baseUrl);
-      }
-      sendText(res, 200, 'application/javascript; charset=utf-8', content);
-      return;
-    }
-
-    if (req.method === 'GET' && pathname.startsWith('/modules/')) {
-      const modName = pathname.slice('/modules/'.length);
-      if (!ALLOW_MODULES.has(modName)) {
-        sendText(res, 404, 'text/plain; charset=utf-8', 'Module not found');
-        return;
-      }
-      const baseUrl = sanitizeBaseUrl(reqUrl.searchParams.get('base'), req);
-      const allFriends = reqUrl.searchParams.get('allFriends') === '1';
-      let content = fs.readFileSync(path.join(APP_ROOT, 'modules', modName), 'utf8');
-      content = content
-        .replace(/__BASE_URL_ENC__/g, encodeURIComponent(baseUrl))
-        .replace(/__BASE_URL__/g, baseUrl);
-      if (allFriends) {
-        content = content.replace('argument="all_friends=false"', 'argument="all_friends=true"');
-      }
-      sendText(res, 200, 'text/plain; charset=utf-8', content, modName);
       return;
     }
 
