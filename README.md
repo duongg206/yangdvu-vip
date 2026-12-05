@@ -5,8 +5,20 @@ Thư mục độc lập tổng hợp các kỹ thuật sạch nhất từ các b
 - **Tạo Split-DNS `.mobileconfig` riêng**: hỗ trợ Basic (23 domain) và VIP 3-in-1 (53 domain), kèm tùy chọn loại trừ VNeID & Ngân hàng VN học từ bản Cloudflare Zero Trust. Không gắn cứng NextDNS ID của bên thứ ba.
 - **Bộ Shadowrocket Module sạch (`modules/`)**:
   - `YangDvu_Locket_Gold.sgmodule`: dùng `locket_camui` tự bật UI/Video 60s/Zoom/Lenses mà không ghi đè `remote_filters`, kết hợp `locket_revenuecat` (`Gold` + `effect_pack_20`) và `locket_badge_local` (100% cục bộ, không gọi Worker ngoài).
+  - `YangDvu_Locket_AI.sgmodule`: combo Locket Gold + CamUI v2 + 48 AI Filters/Photobooth/Khung Trend + tự động chuyển hướng `/generateFilteredImage` về AI Engine riêng (`/generateFilteredImage`).
   - `YangDvu_3in1_VIP.sgmodule`: Locket Gold + YouTube No Ads/PiP + Spotify VIP (bản không obfuscate).
   - `YangDvu_Sniffer.sgmodule`: sniffer chỉ đọc tự che token & probe catalog mới.
+- **Multi-Provider AI Image Engine (`POST /generateFilteredImage`, `POST /api/ai/edit`, Tab 4 AI Filter Studio)**:
+  - Tier 1: Google Gemini multi-key (`GEMINI_API_KEYS` hoặc `GEMINI_API_KEY_1..10`), mặc định `gemini-2.5-flash-image`.
+  - Tier 2: OpenAI / ChatGPT multi-key (`OPENAI_API_KEYS` hoặc `OPENAI_API_KEY_1..10`), mặc định `gpt-image-1`.
+  - Tier 3: Cloudflare Workers AI `@cf/runwayml/stable-diffusion-v1-5-img2img` (miễn phí trên Workers, không cần API key ngoài), lưu ảnh tạm vào KV `AI_CACHE` (`GET /ai-img/<id>`).
+
+## Thêm nhiều API key trên Cloudflare Workers
+```bash
+npx wrangler secret put GEMINI_API_KEYS
+npx wrangler secret put OPENAI_API_KEYS
+```
+(Nhập các key cách nhau bởi dấu phẩy hoặc xuống dòng — Worker tự xoay key nếu hết hạn/hết quota và tự nhảy sang OpenAI hoặc Cloudflare Workers AI.)
 
 ## Chạy an toàn (Node.js Permission Sandbox)
 - Chỉ localhost (trên PC): chạy `start-safe.bat` (mở `http://127.0.0.1:8787`).

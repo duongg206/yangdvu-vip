@@ -1,4 +1,12 @@
 import {
+  buildLocketFilterResponse,
+  bytesToBase64,
+  getAiStatusSummary,
+  parseFilterRequest,
+  runAiImageEdit,
+} from './core/aiEngine.js';
+import { AI_FILTER_PRESETS } from './core/aiPrompts.js';
+import {
   burstResyncWithPool,
   checkStatus,
   getTokenPoolSummary,
@@ -16,12 +24,16 @@ import {
 import type { EnvConfig } from './core/types.js';
 import { INDEX_HTML, MODULES, MODULE_SCRIPTS } from './generated/staticAssets.js';
 
-function jsonResponse(status: number, payload: unknown): Response {
+const AI_IMG_PREFIX = 'ai-img:';
+const AI_IMG_TTL_SECONDS = 3600;
+
+function jsonResponse(status: number, payload: unknown, extraHeaders?: Record<string, string>): Response {
   return new Response(JSON.stringify(payload), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
+      ...(extraHeaders || {}),
     },
   });
 }
@@ -80,6 +92,17 @@ export default {
         : 'https://api.revenuecat.com';
 
     try {
+      if (request.method === 'OPTIONS' && (pathname === '/generateFilteredImage' || pathname === '/api/ai/edit' || pathname.startsWith('/ai-img/'))) {
+        return new Response(null, {
+          status: 204,
+          headers: {
+            'Access-Control-Allow-Origin': '*',
+            'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+            'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-YangDvu-Module',
+          },
+        });
+      }
+
       if (request.method === 'GET' && pathname === '/') {
         return textResponse(200, 'text/html; charset=utf-8', INDEX_HTML);
       }
@@ -97,6 +120,76 @@ export default {
           retentionCheckMs: Number(env.LOCKET_RETENTION_CHECK_MS ?? 1100) || 1100,
           seedAccountCount: 0,
           pool,
+          ai: getAiStatusSummary(env),
+          aiPresets: AI_FILTER_PRESETS,
+        });
+      }
+
+      if (request.method === 'POST' && (pathname === '/generateFilteredImage' || pathname === '/api/ai/edit')) {
+        const input = await parseFilterRequest(request);
+        const result = await runAiImageEdit(env, input);
+        const id = crypto.randomUUID().replace(/-/g, '');
+        let storage: 'kv' | 'data-uri' = 'data-uri';
+        let outputUrl = '';
+
+        if (env.AI_CACHE && typeof env.AI_CACHE.put === 'function') {
+          try {
+            const copy = new Uint8Array(result.imageBytes.byteLength);
+            copy.set(result.imageBytes);
+            await env.AI_CACHE.put(`${AI_IMG_PREFIX}${id}`, copy.buffer, {
+              expirationTtl: AI_IMG_TTL_SECONDS,
+              metadata: { contentType: result.mimeType },
+            });
+            storage = 'kv';
+            outputUrl = `${reqUrl.origin}/ai-img/${id}`;
+          } catch {
+            storage = 'data-uri';
+          }
+        }
+
+        const dataUri = `data:${result.mimeType};base64,${bytesToBase64(result.imageBytes)}`;
+        if (!outputUrl) {
+          outputUrl = dataUri;
+        }
+
+        const payload = buildLocketFilterResponse(outputUrl, {
+          provider: result.provider,
+          model: result.model,
+          canonicalFilterId: result.canonicalFilterId,
+          attempts: result.attempts,
+          storage,
+        });
+        if (pathname === '/api/ai/edit') {
+          payload.imageDataUri = dataUri;
+          payload.promptUsed = result.promptUsed;
+          payload.outputBytes = result.imageBytes.length;
+        }
+        return jsonResponse(200, payload, { 'Access-Control-Allow-Origin': '*' });
+      }
+
+      if (request.method === 'GET' && pathname.startsWith('/ai-img/')) {
+        const id = pathname.slice('/ai-img/'.length).trim();
+        if (!/^[a-f0-9]{16,64}$/i.test(id)) {
+          return textResponse(400, 'text/plain; charset=utf-8', 'Invalid image id');
+        }
+        if (!env.AI_CACHE || typeof env.AI_CACHE.getWithMetadata !== 'function') {
+          return textResponse(404, 'text/plain; charset=utf-8', 'AI cache unavailable');
+        }
+        const entry = await env.AI_CACHE.getWithMetadata<{ contentType?: string }>(
+          `${AI_IMG_PREFIX}${id}`,
+          'arrayBuffer',
+        );
+        if (!entry || !entry.value) {
+          return textResponse(404, 'text/plain; charset=utf-8', 'Image expired or not found');
+        }
+        const mimeType = entry.metadata?.contentType || 'image/png';
+        return new Response(entry.value, {
+          status: 200,
+          headers: {
+            'Content-Type': mimeType,
+            'Cache-Control': 'public, max-age=3600',
+            'Access-Control-Allow-Origin': '*',
+          },
         });
       }
 
@@ -220,7 +313,12 @@ export default {
         if (!Object.prototype.hasOwnProperty.call(MODULE_SCRIPTS, scriptName)) {
           return textResponse(404, 'text/plain; charset=utf-8', 'Script not found');
         }
-        return textResponse(200, 'application/javascript; charset=utf-8', MODULE_SCRIPTS[scriptName]);
+        let body = MODULE_SCRIPTS[scriptName];
+        if (scriptName === 'locket_ai_filter.js') {
+          const baseUrl = sanitizeBaseUrl(reqUrl.searchParams.get('base'), reqUrl.origin);
+          body = body.replace(/__BASE_URL__/g, baseUrl);
+        }
+        return textResponse(200, 'application/javascript; charset=utf-8', body);
       }
 
       if (request.method === 'GET' && pathname.startsWith('/modules/')) {
@@ -230,7 +328,9 @@ export default {
         }
         const baseUrl = sanitizeBaseUrl(reqUrl.searchParams.get('base'), reqUrl.origin);
         const allFriends = reqUrl.searchParams.get('allFriends') === '1';
-        let content = MODULES[modName].replace(/__BASE_URL__/g, baseUrl);
+        let content = MODULES[modName]
+          .replace(/__BASE_URL_ENC__/g, encodeURIComponent(baseUrl))
+          .replace(/__BASE_URL__/g, baseUrl);
         if (allFriends) {
           content = content.replace('argument="all_friends=false"', 'argument="all_friends=true"');
         }

@@ -7,3 +7,10 @@ account_id = "c81b091f3618675d9335177d3daeea54"
 LOCKET_RETENTION_CHECK_MS = "1100"
 LOCKET_WEB_BASE = "https://locket.cam"
 REVENUECAT_API_BASE = "https://api.revenuecat.com"
+
+[ai]
+binding = "AI"
+
+[[kv_namespaces]]
+binding = "AI_CACHE"
+id = "681e3da6c9214d9191088f2e4b43bea5"

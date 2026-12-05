@@ -86,6 +86,20 @@
     }
     .mod-box h3 { margin: 0 0 6px; font-size: 15px; color: var(--gold); }
     .mod-box p { margin: 0 0 10px; font-size: 13px; color: var(--muted); }
+    .pill-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+    .pill {
+      padding: 6px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      background: #0d1119; border: 1px solid var(--border); color: var(--muted);
+    }
+    .pill.ready { border-color: rgba(52,211,153,.45); color: var(--green); background: rgba(52,211,153,.08); }
+    .ai-preview { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
+    @media (max-width: 720px) { .ai-preview { grid-template-columns: 1fr; } }
+    .preview-box {
+      background: #0d1119; border: 1px solid var(--border); border-radius: 12px;
+      padding: 12px; text-align: center; min-height: 220px; display: flex;
+      flex-direction: column; justify-content: center; align-items: center; gap: 8px;
+    }
+    .preview-box img { max-width: 100%; max-height: 360px; border-radius: 10px; object-fit: contain; }
   </style>
 </head>
 <body>
@@ -104,6 +118,7 @@
     <button class="tab active" onclick="switchTab('gold', this)">1. Up Locket Gold</button>
     <button class="tab" onclick="switchTab('dns', this)">2. DNS Chống Thu Hồi</button>
     <button class="tab" onclick="switchTab('modules', this)">3. Shadowrocket Modules Sạch</button>
+    <button class="tab" onclick="switchTab('ai', this)">4. AI Filter Studio</button>
   </div>
 
   <!-- TAB 1: UP GOLD -->
@@ -215,7 +230,73 @@
         </div>
       </div>
 
+      <div class="mod-box">
+        <h3>4. YangDvu VIP · Locket Gold + 48 AI Filters + CamUI v2</h3>
+        <p>Gộp <code>YangDvu_Locket_Gold</code> + 48 filter AI/Photobooth/Khung Trend + tự động chuyển <code>/generateFilteredImage</code> về AI Engine riêng của bạn (Gemini nhiều key -&gt; OpenAI/ChatGPT nhiều key -&gt; Cloudflare Workers AI miễn phí).</p>
+        <div class="btns">
+          <button class="btn-gold" onclick="openModule('YangDvu_Locket_AI.sgmodule', true)">Cài vào Shadowrocket</button>
+          <button class="btn-sec" onclick="copyModuleUrl('YangDvu_Locket_AI.sgmodule')">Copy Link Module</button>
+          <button class="btn-blue" onclick="openModule('YangDvu_Locket_AI.sgmodule', false)">Tải file .sgmodule</button>
+        </div>
+      </div>
+
       <div id="modLog" class="log mono">Mẹo dùng trực tiếp trên iPhone: chạy start-lan-safe.bat, mở URL LAN bằng Safari trên iPhone cùng Wi-Fi để bấm cài trực tiếp .mobileconfig và .sgmodule.</div>
+    </div>
+  </section>
+
+  <!-- TAB 4: AI FILTER STUDIO -->
+  <section id="tab-ai" class="panel">
+    <div class="card">
+      <div class="pill-row" id="aiStatusPills">
+        <span class="pill">Đang kiểm tra AI providers...</span>
+      </div>
+
+      <div class="row">
+        <div>
+          <label for="aiFile">Chọn ảnh thử nghiệm (PNG / JPG / WebP)</label>
+          <input id="aiFile" type="file" accept="image/png,image/jpeg,image/webp" onchange="onAiFileSelected(this)" />
+        </div>
+        <div>
+          <label for="aiPreset">Chọn Filter AI / Photobooth (48 mẫu)</label>
+          <select id="aiPreset"></select>
+        </div>
+      </div>
+
+      <div class="row">
+        <div>
+          <label for="aiProvider">Chế độ chạy Provider (Failover tự động)</label>
+          <select id="aiProvider">
+            <option value="auto">Tự động: Gemini (multi-key) -> OpenAI (multi-key) -> Workers AI Free</option>
+            <option value="gemini">Chỉ thử Gemini (xoay nhiều key)</option>
+            <option value="openai">Chỉ thử OpenAI / ChatGPT (xoay nhiều key)</option>
+            <option value="workers-ai">Chỉ dùng Cloudflare Workers AI (Miễn phí 0 key)</option>
+          </select>
+        </div>
+        <div>
+          <label for="aiPrompt">Prompt tùy chỉnh (tùy chọn — bỏ trống sẽ dùng prompt chuẩn của Filter)</label>
+          <input id="aiPrompt" type="text" placeholder="Ví dụ: watercolor painting, golden hour sunset..." />
+        </div>
+      </div>
+
+      <div class="btns">
+        <button class="btn-gold" id="btnAiRun" onclick="runAiEdit()">Chỉnh Ảnh AI Ngay</button>
+        <a id="btnAiDownload" class="btn-blue" style="display:none; text-decoration:none; padding:11px 16px; border-radius:10px; font-weight:700; font-size:14px;" download="yangdvu-ai-edit.png">Tải Ảnh Kết Quả</a>
+      </div>
+
+      <div class="ai-preview">
+        <div class="preview-box">
+          <span class="sub">Ảnh Gốc</span>
+          <img id="aiInputImg" alt="Chưa chọn ảnh" style="display:none;" />
+          <span id="aiInputPlaceholder" class="sub">Chọn ảnh từ máy để xem trước</span>
+        </div>
+        <div class="preview-box">
+          <span class="sub">Kết Quả AI Chỉnh Sửa</span>
+          <img id="aiOutputImg" alt="Kết quả AI" style="display:none;" />
+          <span id="aiOutputPlaceholder" class="sub">Kết quả sẽ hiển thị tại đây</span>
+        </div>
+      </div>
+
+      <div id="aiLog" class="log mono">Sẵn sàng test chỉnh ảnh AI qua /api/ai/edit và /generateFilteredImage.</div>
     </div>
   </section>
 </div>
@@ -342,6 +423,113 @@
     logTo('modLog', `Đã copy URL Module:\n${url}`);
   }
 
+  let selectedAiDataUri = '';
+
+  function onAiFileSelected(input) {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxSide = 1024;
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const w = Math.max(64, Math.round(img.width * scale));
+        const h = Math.max(64, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        selectedAiDataUri = canvas.toDataURL('image/png');
+        const preview = document.getElementById('aiInputImg');
+        preview.src = selectedAiDataUri;
+        preview.style.display = 'block';
+        document.getElementById('aiInputPlaceholder').style.display = 'none';
+        logTo('aiLog', `Đã nạp ảnh ${file.name} (${w}x${h} px). Bấm "Chỉnh Ảnh AI Ngay" để xử lý.`);
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function runAiEdit() {
+    if (!selectedAiDataUri) {
+      logTo('aiLog', 'Vui lòng chọn 1 ảnh trước khi chạy AI.', true);
+      return;
+    }
+    const btn = document.getElementById('btnAiRun');
+    btn.disabled = true;
+    btn.textContent = 'Đang xử lý AI...';
+    logTo('aiLog', 'Đang gửi ảnh lên AI Engine (Gemini -> OpenAI -> Cloudflare Workers AI)...');
+
+    try {
+      const filterId = document.getElementById('aiPreset').value;
+      const prompt = document.getElementById('aiPrompt').value.trim();
+      const provider = document.getElementById('aiProvider').value;
+      const r = await fetch('/api/ai/edit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image: selectedAiDataUri, filterId, prompt, provider })
+      });
+      const res = await r.json();
+      if (!r.ok || !res.ok) {
+        logTo('aiLog', JSON.stringify(res, null, 2), true);
+        return;
+      }
+      const outSrc = res.imageDataUri || (res.result && res.result.outputUrl) || '';
+      const outImg = document.getElementById('aiOutputImg');
+      outImg.src = outSrc;
+      outImg.style.display = 'block';
+      document.getElementById('aiOutputPlaceholder').style.display = 'none';
+      const dl = document.getElementById('btnAiDownload');
+      dl.href = outSrc;
+      dl.style.display = 'inline-block';
+      logTo('aiLog', JSON.stringify({
+        ok: res.ok,
+        provider: res.provider,
+        model: res.model,
+        filterId: res.filterId,
+        storage: res.storage,
+        outputUrl: res.result && res.result.outputUrl,
+        outputBytes: res.outputBytes,
+        attempts: res.attempts
+      }, null, 2));
+    } catch (err) {
+      logTo('aiLog', String(err), true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Chỉnh Ảnh AI Ngay';
+    }
+  }
+
+  function renderAiInfo(info) {
+    const ai = info.ai || {};
+    const pills = [
+      { label: `Gemini Keys: ${ai.geminiKeyCount || 0} (${ai.geminiModel || 'gemini-2.5-flash-image'})`, ready: (ai.geminiKeyCount || 0) > 0 },
+      { label: `OpenAI / ChatGPT Keys: ${ai.openaiKeyCount || 0} (${ai.openaiModel || 'gpt-image-1'})`, ready: (ai.openaiKeyCount || 0) > 0 },
+      { label: `Workers AI Free: ${ai.workersAiAvailable ? 'Sẵn sàng' : 'Chỉ Workers'}`, ready: Boolean(ai.workersAiAvailable) },
+      { label: `KV Cache: ${ai.kvAvailable ? 'Sẵn sàng' : 'Local RAM'}`, ready: true }
+    ];
+    const box = document.getElementById('aiStatusPills');
+    box.innerHTML = '';
+    pills.forEach(p => {
+      const s = document.createElement('span');
+      s.className = 'pill ' + (p.ready ? 'ready' : '');
+      s.textContent = p.label;
+      box.appendChild(s);
+    });
+
+    const presetSel = document.getElementById('aiPreset');
+    presetSel.innerHTML = '';
+    (info.aiPresets || []).forEach(p => {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = `[${p.category}] ${p.name} (${p.id})`;
+      presetSel.appendChild(opt);
+    });
+  }
+
   (async function init() {
     document.getElementById('modBaseUrl').value = window.location.origin;
     try {
@@ -354,6 +542,7 @@
         opt.textContent = `Slot ${p.name} (${p.isSandbox ? 'Sandbox' : 'Production'})`;
         sel.appendChild(opt);
       });
+      renderAiInfo(info);
       if (info.defaultDohUrl) document.getElementById('dohInput').value = info.defaultDohUrl;
       if (info.runtime === 'cloudflare-workers') {
         document.getElementById('envBadge').textContent = 'Cloudflare Workers · HTTPS 24/7';

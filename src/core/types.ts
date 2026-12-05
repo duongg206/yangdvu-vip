@@ -18,8 +18,49 @@ export interface EnvConfig {
   FIREBASE_API_KEY?: string;
   FIREBASE_GMPID?: string;
   FIREBASE_APPCHECK?: string;
+  GEMINI_API_KEY?: string;
+  GEMINI_API_KEYS?: string;
+  GEMINI_API_KEY_1?: string;
+  GEMINI_API_KEY_2?: string;
+  GEMINI_API_KEY_3?: string;
+  GEMINI_API_KEY_4?: string;
+  GEMINI_API_KEY_5?: string;
+  GEMINI_API_KEY_6?: string;
+  GEMINI_API_KEY_7?: string;
+  GEMINI_API_KEY_8?: string;
+  GEMINI_API_KEY_9?: string;
+  GEMINI_API_KEY_10?: string;
+  GEMINI_IMAGE_MODEL?: string;
+  OPENAI_API_KEY?: string;
+  OPENAI_API_KEYS?: string;
+  OPENAI_API_KEY_1?: string;
+  OPENAI_API_KEY_2?: string;
+  OPENAI_API_KEY_3?: string;
+  OPENAI_API_KEY_4?: string;
+  OPENAI_API_KEY_5?: string;
+  OPENAI_API_KEY_6?: string;
+  OPENAI_API_KEY_7?: string;
+  OPENAI_API_KEY_8?: string;
+  OPENAI_API_KEY_9?: string;
+  OPENAI_API_KEY_10?: string;
+  OPENAI_IMAGE_MODEL?: string;
+  AI?: AiBinding;
+  AI_CACHE?: KvNamespaceBinding;
   PORT?: string;
   [key: string]: unknown;
+}
+
+export interface AiBinding {
+  run(model: string, inputs: Record<string, unknown>): Promise<unknown>;
+}
+
+export interface KvNamespaceBinding {
+  get(key: string, type?: 'text' | 'json' | 'arrayBuffer' | 'stream'): Promise<unknown>;
+  getWithMetadata<M = Record<string, unknown>>(
+    key: string,
+    type: 'arrayBuffer',
+  ): Promise<{ value: ArrayBuffer | null; metadata: M | null }>;
+  put(key: string, value: string | ArrayBuffer | ArrayBufferView | ReadableStream, options?: { expirationTtl?: number; metadata?: Record<string, unknown> }): Promise<void>;
 }
 
 export interface TokenConfig {

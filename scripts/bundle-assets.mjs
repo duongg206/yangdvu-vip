@@ -8,6 +8,7 @@ const OUT_FILE = path.join(OUT_DIR, 'staticAssets.ts');
 
 const ALLOW_MODULES = [
   'YangDvu_Locket_Gold.sgmodule',
+  'YangDvu_Locket_AI.sgmodule',
   'YangDvu_3in1_VIP.sgmodule',
   'YangDvu_Sniffer.sgmodule',
 ];
@@ -16,6 +17,8 @@ const ALLOW_JS_SCRIPTS = [
   'deleteHeader.js',
   'locket_revenuecat.js',
   'locket_camui.js',
+  'locket_ai_catalog.js',
+  'locket_ai_filter.js',
   'locket_req_gate.js',
   'locket_badge_local.js',
   'locket_catalog_probe.js',

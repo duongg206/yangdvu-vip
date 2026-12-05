@@ -1,7 +1,16 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import {
+  buildLocketFilterResponse,
+  bytesToBase64,
+  getAiStatusSummary,
+  parseFilterRequest,
+  runAiImageEdit,
+} from './core/aiEngine.js';
+import { AI_FILTER_PRESETS } from './core/aiPrompts.js';
 import {
   burstResyncWithPool,
   checkStatus,
@@ -21,6 +30,7 @@ import { APP_ROOT, loadEnvConfig, loadSeedAccounts } from './core/env.js';
 
 const ALLOW_MODULES = new Set([
   'YangDvu_Locket_Gold.sgmodule',
+  'YangDvu_Locket_AI.sgmodule',
   'YangDvu_3in1_VIP.sgmodule',
   'YangDvu_Sniffer.sgmodule',
 ]);
@@ -29,6 +39,8 @@ const ALLOW_JS_SCRIPTS = new Set([
   'deleteHeader.js',
   'locket_revenuecat.js',
   'locket_camui.js',
+  'locket_ai_catalog.js',
+  'locket_ai_filter.js',
   'locket_req_gate.js',
   'locket_badge_local.js',
   'locket_catalog_probe.js',
@@ -38,6 +50,55 @@ const ALLOW_JS_SCRIPTS = new Set([
   'spotify-json.js',
   'spotify-proto.js',
 ]);
+
+interface LocalCachedImage {
+  bytes: Uint8Array;
+  mimeType: string;
+  expiresAt: number;
+}
+
+const LOCAL_AI_CACHE = new Map<string, LocalCachedImage>();
+const MAX_LOCAL_AI_IMAGES = 100;
+
+function storeLocalAiImage(bytes: Uint8Array, mimeType: string): string {
+  const now = Date.now();
+  for (const [k, v] of LOCAL_AI_CACHE) {
+    if (v.expiresAt <= now) LOCAL_AI_CACHE.delete(k);
+  }
+  while (LOCAL_AI_CACHE.size >= MAX_LOCAL_AI_IMAGES) {
+    const firstKey = LOCAL_AI_CACHE.keys().next().value;
+    if (!firstKey) break;
+    LOCAL_AI_CACHE.delete(firstKey);
+  }
+  const id = crypto.randomBytes(16).toString('hex');
+  LOCAL_AI_CACHE.set(id, { bytes, mimeType, expiresAt: now + 3600 * 1000 });
+  return id;
+}
+
+async function toWebRequest(req: http.IncomingMessage, fullUrl: string, maxBytes = 15 * 1024 * 1024): Promise<Request> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buf.length;
+    if (total > maxBytes) {
+      throw new Error('Request body quá lớn.');
+    }
+    chunks.push(buf);
+  }
+  const headers = new Headers();
+  for (const [k, v] of Object.entries(req.headers)) {
+    if (typeof v === 'string') headers.set(k, v);
+    else if (Array.isArray(v)) headers.set(k, v.join(', '));
+  }
+  const raw = Buffer.concat(chunks);
+  const body = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+  return new Request(fullUrl, {
+    method: req.method || 'POST',
+    headers,
+    body,
+  });
+}
 
 function getLanIps(): string[] {
   const nets = os.networkInterfaces();
@@ -178,7 +239,53 @@ const server = http.createServer(async (req, res) => {
         retentionCheckMs: Number(env.LOCKET_RETENTION_CHECK_MS ?? 1100) || 1100,
         seedAccountCount: seedAccounts.length,
         pool,
+        ai: getAiStatusSummary(env),
+        aiPresets: AI_FILTER_PRESETS,
       });
+      return;
+    }
+
+    if (req.method === 'POST' && (pathname === '/generateFilteredImage' || pathname === '/api/ai/edit')) {
+      const webReq = await toWebRequest(req, reqUrl.toString());
+      const input = await parseFilterRequest(webReq);
+      const result = await runAiImageEdit(env, input);
+      const id = storeLocalAiImage(result.imageBytes, result.mimeType);
+      const origin = `http://${req.headers.host || `127.0.0.1:${port}`}`;
+      const outputUrl = `${origin}/ai-img/${id}`;
+      const payload = buildLocketFilterResponse(outputUrl, {
+        provider: result.provider,
+        model: result.model,
+        canonicalFilterId: result.canonicalFilterId,
+        attempts: result.attempts,
+        storage: 'memory',
+      });
+      if (pathname === '/api/ai/edit') {
+        payload.imageDataUri = `data:${result.mimeType};base64,${bytesToBase64(result.imageBytes)}`;
+        payload.promptUsed = result.promptUsed;
+        payload.outputBytes = result.imageBytes.length;
+      }
+      sendJson(res, 200, payload);
+      return;
+    }
+
+    if (req.method === 'GET' && pathname.startsWith('/ai-img/')) {
+      const id = pathname.slice('/ai-img/'.length).trim();
+      if (!/^[a-f0-9]{16,64}$/i.test(id)) {
+        sendText(res, 400, 'text/plain; charset=utf-8', 'Invalid image id');
+        return;
+      }
+      const cached = LOCAL_AI_CACHE.get(id);
+      if (!cached || cached.expiresAt <= Date.now()) {
+        LOCAL_AI_CACHE.delete(id);
+        sendText(res, 404, 'text/plain; charset=utf-8', 'Image expired or not found');
+        return;
+      }
+      res.writeHead(200, {
+        'Content-Type': cached.mimeType,
+        'Cache-Control': 'public, max-age=3600',
+        'Access-Control-Allow-Origin': '*',
+      });
+      res.end(Buffer.from(cached.bytes));
       return;
     }
 
@@ -336,7 +443,11 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       const fullPath = path.join(APP_ROOT, 'modules', 'js', scriptName);
-      const content = fs.readFileSync(fullPath, 'utf8');
+      let content = fs.readFileSync(fullPath, 'utf8');
+      if (scriptName === 'locket_ai_filter.js') {
+        const baseUrl = sanitizeBaseUrl(reqUrl.searchParams.get('base'), req);
+        content = content.replace(/__BASE_URL__/g, baseUrl);
+      }
       sendText(res, 200, 'application/javascript; charset=utf-8', content);
       return;
     }
@@ -350,7 +461,9 @@ const server = http.createServer(async (req, res) => {
       const baseUrl = sanitizeBaseUrl(reqUrl.searchParams.get('base'), req);
       const allFriends = reqUrl.searchParams.get('allFriends') === '1';
       let content = fs.readFileSync(path.join(APP_ROOT, 'modules', modName), 'utf8');
-      content = content.replace(/__BASE_URL__/g, baseUrl);
+      content = content
+        .replace(/__BASE_URL_ENC__/g, encodeURIComponent(baseUrl))
+        .replace(/__BASE_URL__/g, baseUrl);
       if (allFriends) {
         content = content.replace('argument="all_friends=false"', 'argument="all_friends=true"');
       }
