@@ -37,31 +37,21 @@ function injectAiCatalog(E) {
     }
 
     var fullCfg = {
-      showFilterButton: true,
-      show_filter_button: true,
-      allowsCustomFilters: true,
       allows_custom_filters: true,
-      referenceImageAttachmentEnabled: true,
+      show_filter_button: true,
       reference_image_attachment_enabled: true,
-      sheetEnabled: true,
       sheet_enabled: true,
-      openSheetImmediately: false,
-      open_sheet_immediately: false,
-      pickerFilters: src.picker_filters || [],
-      picker_filters: src.picker_filters || [],
-      filterGroups: src.filter_groups || [],
-      filter_groups: src.filter_groups || [],
-      sheetFilters: src.sheet_filters || src.filter_groups || [],
+      open_sheet_immediately: true,
       sheet_filters: src.sheet_filters || src.filter_groups || [],
-      remoteFilters: remote,
-      remote_filters: remote,
-      filters: remote
+      filter_groups: src.filter_groups || [],
+      picker_filters: src.picker_filters || [],
+      remote_filters: remote
     };
 
     E.camera_filter_config = JSON.stringify(fullCfg);
     E.celebrity_filter_config = JSON.stringify({
-      celebrityUid: "locket_admin_custom",
-      cameraFilterConfig: fullCfg
+      celebrity_uid: "locket_admin_custom",
+      camera_filter_config: fullCfg
     });
     return remote.length;
   } catch (e) {
@@ -224,10 +214,54 @@ Object.assign(existingGates, {
   streak_reminders: "enabled"
 });
 
+var existingCamera = tryParse(E.camera) || {};
+Object.assign(existingCamera, {
+  gold_max_duration: 60.0,
+  max_duration: 60.0,
+  ultra_wide: true,
+  volume_button: true,
+  flash_button: true,
+  telephoto: true,
+  srgb: true,
+  lanczos: true,
+  quality_mbps: 0.6
+});
+
+var existingCameraRoll = tryParse(E.camera_roll) || {};
+Object.assign(existingCameraRoll, {
+  gold_max_duration: 30.0,
+  video_max_duration: 30.0,
+  max_duration: 30.0,
+  trim_max_duration: 30.0,
+  camera_roll_max_duration: 30.0,
+  quality_mbps: 0.6,
+  flash_button: true
+});
+
 Object.assign(E, {
   cache_ttl_seconds: "0",
   client_cache_ttl_sec: "0",
+  refresh_interval: "60",
+  camera_filter_fetch_cache_max_age_seconds: "0",
+  camera_filter_storage_bucket: "gs://locket-filters",
+  storage_bucket_video: "gs://locket-video",
   feature_gates: JSON.stringify(existingGates),
+  camera: JSON.stringify(existingCamera),
+  camera_roll: JSON.stringify(existingCameraRoll),
+  live_photos: JSON.stringify({
+    capture: true,
+    video: true,
+    viewing: true,
+    catch_up: true,
+    widget_playback: true,
+    widget_looping_mode: "unseen"
+  }),
+  capture_classification_config: JSON.stringify({
+    detection: true,
+    debug_caption: false,
+    expanded_sheet_legacy_support: true,
+    display_reaction_suggestions: true
+  }),
   upsell_features: JSON.stringify({
     app_icon_picker: true,
     camera_roll: true,
@@ -249,6 +283,7 @@ Object.assign(E, {
   camera_roll_video_upload_enabled: "true",
   internal_camera_roll_video_upload_enabled: "true",
   longer_camera_roll_videos_enabled: "true",
+  camera_roll_video_trimming_enabled: "true",
   camera_roll_video_max_duration: String(BUMP_DUR),
   camera_roll_max_duration: String(BUMP_DUR),
   camera_roll_duration: String(BUMP_DUR),
