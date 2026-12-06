@@ -80,26 +80,5 @@
   obj.request_date = obj.request_date || new Date().toISOString();
   obj.request_date_ms = obj.request_date_ms || Date.now();
 
-  var rawHeaders = ($response && $response.headers) || {};
-  var respHeaders = {};
-  var stripResp = {
-    "content-encoding": 1,
-    "content-length": 1,
-    "transfer-encoding": 1,
-    "etag": 1,
-    "x-revenuecat-etag": 1
-  };
-  var hk = Object.keys(rawHeaders);
-  for (var h = 0; h < hk.length; h++) {
-    if (!stripResp[hk[h].toLowerCase()]) {
-      respHeaders[hk[h]] = rawHeaders[hk[h]];
-    }
-  }
-  respHeaders["content-type"] = "application/json; charset=utf-8";
-
-  $done({
-    status: 200,
-    headers: respHeaders,
-    body: JSON.stringify(obj)
-  });
+  $done({ body: JSON.stringify(obj) });
 })();

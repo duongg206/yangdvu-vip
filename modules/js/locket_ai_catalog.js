@@ -205,9 +205,45 @@ if (!body.entries || typeof body.entries !== "object") {
 }
 
 var E = body.entries;
+var existingGates = tryParse(E.feature_gates) || {};
+Object.assign(existingGates, {
+  app_icon_picker: "enabled",
+  camera_roll: "enabled",
+  camera_theme: "enabled",
+  locket_views: "enabled",
+  long_captions: "enabled",
+  longer_video: "enabled",
+  unlimited_friends: "enabled",
+  priority_support: "enabled",
+  profile_badge: "enabled",
+  remove_ads: "enabled",
+  video: "enabled",
+  custom_widget_frames: "enabled",
+  camera_filter_sheet: "enabled",
+  streak_recovery: "enabled",
+  streak_reminders: "enabled"
+});
+
 Object.assign(E, {
   cache_ttl_seconds: "0",
   client_cache_ttl_sec: "0",
+  feature_gates: JSON.stringify(existingGates),
+  upsell_features: JSON.stringify({
+    app_icon_picker: true,
+    camera_roll: true,
+    camera_theme: true,
+    locket_views: true,
+    remove_ads: true,
+    custom_widget_frames: true
+  }),
+  paywall_presentation_config: JSON.stringify({
+    uid: "paywall_testflight",
+    onboarding: false,
+    after_sent_moment: false,
+    on_foreground: false,
+    interval: 2592000,
+    profile_banner: true
+  }),
   camera_roll_preview_enabled: "true",
   camera_roll_video_enabled: "true",
   camera_roll_video_upload_enabled: "true",
@@ -243,24 +279,4 @@ if (NOTIFY && typeof $notification !== "undefined") {
 body.state = "UPDATE";
 body.templateVersion = String(Date.now());
 
-var rawRespHeaders = ($response && $response.headers) || {};
-var cleanRespHeaders = {};
-var stripRespHeaders = {
-  "content-encoding": 1,
-  "content-length": 1,
-  "transfer-encoding": 1,
-  "etag": 1
-};
-var rKeys = Object.keys(rawRespHeaders);
-for (var ri = 0; ri < rKeys.length; ri++) {
-  if (!stripRespHeaders[rKeys[ri].toLowerCase()]) {
-    cleanRespHeaders[rKeys[ri]] = rawRespHeaders[rKeys[ri]];
-  }
-}
-cleanRespHeaders["content-type"] = "application/json; charset=utf-8";
-
-$done({
-  status: 200,
-  headers: cleanRespHeaders,
-  body: JSON.stringify(body)
-});
+$done({ body: JSON.stringify(body) });
