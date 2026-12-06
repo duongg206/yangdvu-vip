@@ -4,20 +4,26 @@
 
 const version = 'V2.0.0';
 
-const headersToStrip = [
+const headersToStrip = new Set([
   'x-revenuecat-etag',
   'if-none-match',
   'if-modified-since',
-  'x-goog-if-none-match'
-];
+  'etag',
+  'x-goog-if-none-match',
+  'x-goog-if-modified-since',
+  'x-goog-etag',
+  'cache-control',
+  'pragma'
+]);
 
 let modifiedHeaders = (typeof $request !== "undefined" && $request && $request.headers) ? Object.assign({}, $request.headers) : {};
 
 for (let key of Object.keys(modifiedHeaders)) {
-  if (headersToStrip.includes(key.toLowerCase())) {
-    modifiedHeaders[key] = "";
+  if (headersToStrip.has(key.toLowerCase())) {
     delete modifiedHeaders[key];
   }
 }
+modifiedHeaders['Cache-Control'] = 'no-cache';
+modifiedHeaders['Pragma'] = 'no-cache';
 
 $done({ headers: modifiedHeaders });

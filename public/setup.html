@@ -167,15 +167,30 @@
   <div class="note-card">
     <strong>Lưu ý quan trọng trước khi cài:</strong>
     <ul>
-      <li>Chỉ bật <strong>1 module Locket</strong> trong Shadowrocket cùng lúc để tránh xung đột.</li>
-      <li>Muốn dùng Locket Gold / AI Filter qua Shadowrocket thì <strong>bật công tắc VPN trong Shadowrocket</strong>.</li>
-      <li>Nếu trước đó đã bật DNS chặn ngoài, hãy tạm tắt về <em>Tự động</em> khi đang chạy Shadowrocket.</li>
+      <li><strong>Phân biệt Config (.conf) và Module (.sgmodule):</strong> Muốn tạo <em>Cấu hình mới</em> phải dùng file <strong>.conf</strong> ở Cách 1; không dán link <code>.sgmodule</code> làm Cấu hình mới (nếu vừa lỡ dán <code>.sgmodule</code> vào mục Cấu hình, hãy xóa đi).</li>
+      <li>Chỉ dùng <strong>Cách 1 (.conf)</strong> HOẶC <strong>Cách 2 (.sgmodule)</strong> — không bật đồng thời 2 module Locket cùng lúc.</li>
+      <li>Muốn dùng Locket Gold / AI Filter qua Shadowrocket thì <strong>phải bật Giải mã HTTPS (Bước 2) + bật VPN trong Shadowrocket</strong>.</li>
     </ul>
   </div>
 
   <div class="section">
-    <span class="step-badge">BƯỚC 1 · NẠP MODULE VÀO SHADOWROCKET</span>
-    <h2>Chọn 1 gói và bấm mở thẳng Shadowrocket</h2>
+    <span class="step-badge">CÁCH 1 · TẠO CẤU HÌNH MỚI ĐẦY ĐỦ (.CONF - KHUYÊN DÙNG)</span>
+    <h2>1 chạm cài trọn bộ Cấu hình (đã bật sẵn MITM &amp; Rule)</h2>
+    <p class="sub">Dành cho máy chưa cấu hình gì: tạo luôn cấu hình mới hoàn chỉnh, khỏi cần tự sửa <code>default.conf</code>.</p>
+    <div class="mod-card featured">
+      <div class="mod-title">YangDvu VIP · Config Đầy Đủ (Locket Gold + 48 AI + CamUI 60s)</div>
+      <div class="mod-desc">Bao gồm sẵn <code>[General]</code>, <code>FINAL,DIRECT</code>, mở Locket Gold, video 60s và 48 AI Filters.</div>
+      <div class="url-row">
+        <span class="url-text" id="urlConf"></span>
+        <button class="btn-copy" type="button" onclick="copyText('urlConf', this)">Copy</button>
+      </div>
+      <a id="srConf" class="btn-primary" href="#">Mở &amp; Tạo Cấu Hình trong Shadowrocket (.conf)</a>
+    </div>
+  </div>
+
+  <div class="section">
+    <span class="step-badge">CÁCH 2 · CÀI THÊM MODULE VÀO CẤU HÌNH CÓ SẴN (.SGMODULE)</span>
+    <h2>Dùng khi đã chọn sẵn <code>default.conf</code> trong Shadowrocket</h2>
     <label class="checkline">
       <input id="chkAllFriends" type="checkbox" onchange="updateLinks()" />
       Hiện huy hiệu Gold cho cả bạn bè trong feed
@@ -252,6 +267,10 @@
     const allFriends = document.getElementById("chkAllFriends").checked ? "1" : "0";
     const user = (params.get("user") || "").trim().replace(/[^a-zA-Z0-9_.-]/g, "");
     const doh = (params.get("doh") || DEFAULT_DOH || "").trim();
+
+    const confUrl = `${origin}/modules/YangDvu_Locket_AI.conf?base=${encodeURIComponent(origin)}&allFriends=${allFriends}`;
+    document.getElementById("urlConf").textContent = confUrl;
+    document.getElementById("srConf").href = "shadowrocket://config/add/" + confUrl;
 
     const items = [
       { mod: "YangDvu_Locket_AI.sgmodule", urlId: "urlAi", linkId: "srAi" },

@@ -46,6 +46,7 @@ import { APP_ROOT, loadEnvConfig, loadSeedAccounts } from './core/env.js';
 const ALLOW_MODULES = new Set([
   'YangDvu_Locket_Gold.sgmodule',
   'YangDvu_Locket_AI.sgmodule',
+  'YangDvu_Locket_AI.conf',
   'YangDvu_3in1_VIP.sgmodule',
   'YangDvu_Sniffer.sgmodule',
 ]);

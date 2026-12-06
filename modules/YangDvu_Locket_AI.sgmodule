@@ -24,9 +24,8 @@ DOMAIN,ingest.sentry.io,REJECT
 
 [Script]
 ydv_delete_header = type=http-request,pattern=^https?:\/\/(api\.revenuecat\.com\/.+\/(receipts|subscribers)|firebaseremoteconfig\.googleapis\.com\/v1\/projects\/locket-4252a\/.+),script-path=__BASE_URL__/modules/js/deleteHeader.js,timeout=30
-ydv_rc_req_gate = type=http-request,pattern=^https?:\/\/firebaseremoteconfig\.googleapis\.com\/v1\/projects\/locket-4252a\/,requires-body=1,max-size=0,script-path=__BASE_URL__/modules/js/locket_req_gate.js,timeout=30
-ydv_revenuecat = type=http-response,pattern=^https?:\/\/api\.revenuecat\.com\/.+\/(receipts$|subscribers\/[^/]+$),script-path=__BASE_URL__/modules/js/locket_revenuecat.js,requires-body=true,max-size=-1,timeout=30
-ydv_ai_catalog = type=http-response,pattern=^https?:\/\/firebaseremoteconfig\.googleapis\.com\/v1\/projects\/locket-4252a\/namespaces\/firebase:fetch,requires-body=1,max-size=-1,script-path=__BASE_URL__/modules/js/locket_ai_catalog.js,timeout=30
+ydv_revenuecat = type=http-response,pattern=^https?:\/\/api\.revenuecat\.com\/.+\/(receipts|subscribers),script-path=__BASE_URL__/modules/js/locket_revenuecat.js,requires-body=true,max-size=-1,timeout=30
+ydv_ai_catalog = type=http-response,pattern=^https?:\/\/firebaseremoteconfig\.googleapis\.com\/v1\/projects\/locket-4252a\/.+,requires-body=1,max-size=-1,script-path=__BASE_URL__/modules/js/locket_ai_catalog.js,timeout=30
 ydv_ai_filter_req = type=http-request,pattern=^https?:\/\/(us-central1-locket-4252a\.cloudfunctions\.net|api\.locketcamera\.com)\/generateFilteredImage,requires-body=0,script-path=__BASE_URL__/modules/js/locket_ai_filter.js?base=__BASE_URL_ENC__,timeout=60
 ydv_badge_local = type=http-response,pattern=^https?:\/\/api\.locketcamera\.com\/.+,requires-body=true,max-size=-1,script-path=__BASE_URL__/modules/js/locket_badge_local.js,argument="all_friends=false",timeout=30
 

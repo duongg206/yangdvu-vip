@@ -199,29 +199,68 @@ function forceExperiments(E) {
   return hit;
 }
 
-var UA = "";
-try { UA = ($request.headers["User-Agent"] || $request.headers["user-agent"] || ""); } catch (e) {}
-if (UA.indexOf("Locket") === -1) {
-  $done({});
-} else {
-  var body = tryParse($response.body);
-  if (!body || !body.entries) {
-    $done({});
-  } else {
-    var E = body.entries;
-    var filterCount = injectAiCatalog(E);
-    walk(E, "");
-    var exHit = FORCE_EXPERIMENTS ? forceExperiments(E) : 0;
+var body = tryParse(($response && $response.body) || "{}") || {};
+if (!body.entries || typeof body.entries !== "object") {
+  body.entries = {};
+}
 
-    if (NOTIFY && typeof $notification !== "undefined") {
-      $notification.post(
-        "YangDvu AI · " + filterCount + " filter + bật " + changes.length + " cờ",
-        "CamUI v2" + (exHit ? " · exp " + exHit : ""),
-        changes.slice(0, MAX_LIST).join("\n") || "Catalog AI đã sẵn sàng"
-      );
-    }
+var E = body.entries;
+Object.assign(E, {
+  cache_ttl_seconds: "0",
+  client_cache_ttl_sec: "0",
+  camera_roll_preview_enabled: "true",
+  camera_roll_video_enabled: "true",
+  camera_roll_video_upload_enabled: "true",
+  internal_camera_roll_video_upload_enabled: "true",
+  longer_camera_roll_videos_enabled: "true",
+  camera_roll_video_max_duration: String(BUMP_DUR),
+  camera_roll_max_duration: String(BUMP_DUR),
+  camera_roll_duration: String(BUMP_DUR),
+  max_video_duration: String(BUMP_DUR),
+  video_max_duration: String(BUMP_DUR),
+  video_trim_max_duration: String(BUMP_DUR),
+  trim_max_duration: String(BUMP_DUR),
+  gold_max_duration: String(BUMP_DUR),
+  goldMaxDuration: String(BUMP_DUR),
+  zoom_enabled: "true",
+  video_sound_enabled: "true",
+  microphone_enabled: "true",
+  camera_microphone_enabled: "true"
+});
 
-    body.state = "UPDATE";
-    $done({ body: JSON.stringify(body) });
+var filterCount = injectAiCatalog(E);
+walk(E, "");
+var exHit = FORCE_EXPERIMENTS ? forceExperiments(E) : 0;
+
+if (NOTIFY && typeof $notification !== "undefined") {
+  $notification.post(
+    "YangDvu AI · " + filterCount + " filter + bật " + changes.length + " cờ",
+    "CamUI v2" + (exHit ? " · exp " + exHit : ""),
+    changes.slice(0, MAX_LIST).join("\n") || "Catalog AI đã sẵn sàng"
+  );
+}
+
+body.state = "UPDATE";
+body.templateVersion = String(Date.now());
+
+var rawRespHeaders = ($response && $response.headers) || {};
+var cleanRespHeaders = {};
+var stripRespHeaders = {
+  "content-encoding": 1,
+  "content-length": 1,
+  "transfer-encoding": 1,
+  "etag": 1
+};
+var rKeys = Object.keys(rawRespHeaders);
+for (var ri = 0; ri < rKeys.length; ri++) {
+  if (!stripRespHeaders[rKeys[ri].toLowerCase()]) {
+    cleanRespHeaders[rKeys[ri]] = rawRespHeaders[rKeys[ri]];
   }
 }
+cleanRespHeaders["content-type"] = "application/json; charset=utf-8";
+
+$done({
+  status: 200,
+  headers: cleanRespHeaders,
+  body: JSON.stringify(body)
+});

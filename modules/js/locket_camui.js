@@ -169,46 +169,55 @@ function forceExperiments(E) {
 }
 
 // ------------------------------------------------------------
-var UA = "";
-try { UA = ($request.headers["User-Agent"] || $request.headers["user-agent"] || ""); } catch (e) {}
-if (UA.indexOf("Locket") === -1) { $done({}); } else {
+var body = tryParse(($response && $response.body) || "{}") || {};
+if (!body.entries || typeof body.entries !== "object") {
+  body.entries = {};
+}
 
-  var body = tryParse($response.body);
-  if (!body || !body.entries) { $done({}); } else {
+var E = body.entries;
 
-    var E = body.entries;
+walk(E, "");
+var exHit = FORCE_EXPERIMENTS ? forceExperiments(E) : 0;
 
-    walk(E, "");
-    var exHit = FORCE_EXPERIMENTS ? forceExperiments(E) : 0;
+// ---- báo cáo ----
+var order = ["cam", "lens", "booth", "tarot", "zoom", "timer", "vid", "roll", "filter"];
+var line = [];
+for (var i = 0; i < order.length; i++) {
+  line.push(order[i] + (stat[order[i]] || 0));
+}
 
-    // ---- báo cáo ----
-    var order = ["cam", "lens", "booth", "tarot", "zoom", "timer", "vid", "roll", "filter"];
-    var line = [];
-    for (var i = 0; i < order.length; i++) {
-      line.push(order[i] + (stat[order[i]] || 0));
-    }
-
-    if (NOTIFY && typeof $notification !== "undefined") {
-      if (SCAN_ONLY) {
-        var t1 = "CamUI scan · " + line.join(" ");
-        var b1 = scanned + " key UI, " + (offList.length + changes.length) + " đang tắt";
-        var samp = offList.concat(changes).slice(0, MAX_LIST).join("\n");
-        $notification.post(t1, b1, samp || "không thấy key nào bị tắt");
-      } else {
-        var t2 = "CamUI · bật " + changes.length + " cờ";
-        var b2 = line.join(" ") + (exHit ? " · exp " + exHit : "");
-        $notification.post(t2, b2, changes.slice(0, MAX_LIST).join("\n") || "không có gì cần bật");
-      }
-    }
-
-    // lưu để lần sau so sánh
-    try {
-      $persistentStore.write(JSON.stringify({
-        t: Date.now(), n: scanned, ch: changes.slice(0, 60), off: offList.slice(0, 60), ex: exHit
-      }), "locket_camui_last");
-    } catch (e) {}
-
-    if (SCAN_ONLY) { $done({}); }
-    else { body.state = "UPDATE"; $done({ body: JSON.stringify(body) }); }
+if (NOTIFY && typeof $notification !== "undefined") {
+  if (SCAN_ONLY) {
+    var t1 = "CamUI scan · " + line.join(" ");
+    var b1 = scanned + " key UI, " + (offList.length + changes.length) + " đang tắt";
+    var samp = offList.concat(changes).slice(0, MAX_LIST).join("\n");
+    $notification.post(t1, b1, samp || "không thấy key nào bị tắt");
+  } else {
+    var t2 = "CamUI · bật " + changes.length + " cờ";
+    var b2 = line.join(" ") + (exHit ? " · exp " + exHit : "");
+    $notification.post(t2, b2, changes.slice(0, MAX_LIST).join("\n") || "không có gì cần bật");
   }
+}
+
+// lưu để lần sau so sánh
+try {
+  $persistentStore.write(JSON.stringify({
+    t: Date.now(), n: scanned, ch: changes.slice(0, 60), off: offList.slice(0, 60), ex: exHit
+  }), "locket_camui_last");
+} catch (e) {}
+
+if (SCAN_ONLY) {
+  $done({});
+} else {
+  body.state = "UPDATE";
+  body.templateVersion = String(Date.now());
+  var rawHdr = ($response && $response.headers) || {};
+  var cleanHdr = {};
+  var dropHdr = { "content-encoding": 1, "content-length": 1, "transfer-encoding": 1, "etag": 1 };
+  var hks = Object.keys(rawHdr);
+  for (var hi = 0; hi < hks.length; hi++) {
+    if (!dropHdr[hks[hi].toLowerCase()]) cleanHdr[hks[hi]] = rawHdr[hks[hi]];
+  }
+  cleanHdr["content-type"] = "application/json; charset=utf-8";
+  $done({ status: 200, headers: cleanHdr, body: JSON.stringify(body) });
 }

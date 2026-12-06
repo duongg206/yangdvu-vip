@@ -9,6 +9,7 @@ const OUT_FILE = path.join(OUT_DIR, 'staticAssets.ts');
 const ALLOW_MODULES = [
   'YangDvu_Locket_Gold.sgmodule',
   'YangDvu_Locket_AI.sgmodule',
+  'YangDvu_Locket_AI.conf',
   'YangDvu_3in1_VIP.sgmodule',
   'YangDvu_Sniffer.sgmodule',
 ];
