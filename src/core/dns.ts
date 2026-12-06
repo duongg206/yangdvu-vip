@@ -1,6 +1,13 @@
 export const DEFAULT_DOH_URL = '';
 export const DEFAULT_DOT_HOST = '';
 
+export const DIRECT_MITM_HOSTS = [
+  'api.revenuecat.com',
+  'firebaseremoteconfig.googleapis.com',
+  'api.locketcamera.com',
+  'us-central1-locket-4252a.cloudfunctions.net',
+];
+
 export const LOCKET_ANTI_REVOKE_DOMAINS = [
   'revenuecat.com',
   'api.revenuecat.com',
@@ -286,4 +293,119 @@ export function validateMobileconfigXml(
     errors.push('Danh sách SupplementalMatchDomains đang trống.');
   }
   return { valid: errors.length === 0, errors, domainCount, serverUrl };
+}
+
+export const DIRECT_MITM_SUPPLEMENTAL_DOMAINS = Array.from(
+  new Set([
+    ...DIRECT_MITM_HOSTS,
+    ...LOCKET_ANTI_REVOKE_DOMAINS,
+    'adsbynimbus.com',
+    'locketlabs-locketcamera.adsbynimbus.com',
+    ...YOUTUBE_AD_DOMAINS.slice(0, 8),
+  ])
+);
+
+function wrapBase64PemLines(b64: string): string {
+  const clean = b64.replace(/\s+/g, '');
+  const lines: string[] = [];
+  for (let i = 0; i < clean.length; i += 64) {
+    lines.push(`\t\t\t${clean.slice(i, i + 64)}`);
+  }
+  return lines.join('\n');
+}
+
+export function buildDirectMitmMobileconfig(options: {
+  dohUrl: string;
+  caCertDerBase64: string;
+  username?: string;
+}): { xml: string; fileName: string; domainCount: number } {
+  const dohUrl = options.dohUrl.trim();
+  if (!validateHttpsUrl(dohUrl)) {
+    throw new Error(`DoH URL không hợp lệ (cần https://...): ${options.dohUrl}`);
+  }
+  const cleanCert = options.caCertDerBase64.replace(/\s+/g, '');
+  if (!cleanCert || cleanCert.length < 200) {
+    throw new Error('Root CA DER Base64 không hợp lệ.');
+  }
+
+  const domains = DIRECT_MITM_SUPPLEMENTAL_DOMAINS;
+  const userTag = options.username ? ` (@${options.username})` : '';
+  const displayName = 'YangDvu VIP · Direct DNS (No Shadowrocket)';
+  const description = `Locket Gold + 60s + Digicam + AI Filter qua DoH + Root CA riêng${userTag}.`;
+  const matchXml = domains.map((d) => `\t\t\t\t\t<string>${escapeXml(d)}</string>`).join('\n');
+  const certDataLines = wrapBase64PemLines(cleanCert);
+
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>PayloadCertificateFileName</key>
+			<string>YangDvuCA.cer</string>
+			<key>PayloadContent</key>
+			<data>
+${certDataLines}
+			</data>
+			<key>PayloadDisplayName</key>
+			<string>YangDvu VIP Root CA</string>
+			<key>PayloadIdentifier</key>
+			<string>com.yangdvu.vip.direct.ca</string>
+			<key>PayloadType</key>
+			<string>com.apple.security.root</string>
+			<key>PayloadUUID</key>
+			<string>E7A4B10C-2F83-4D6A-9B11-88F0C214A001</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+		</dict>
+		<dict>
+			<key>DNSSettings</key>
+			<dict>
+				<key>DNSProtocol</key>
+				<string>HTTPS</string>
+				<key>ServerURL</key>
+				<string>${escapeXml(dohUrl)}</string>
+				<key>SupplementalMatchDomains</key>
+				<array>
+${matchXml}
+				</array>
+			</dict>
+			<key>PayloadDisplayName</key>
+			<string>YangDvu VIP Direct DNS</string>
+			<key>PayloadIdentifier</key>
+			<string>com.yangdvu.vip.direct.dns</string>
+			<key>PayloadType</key>
+			<string>com.apple.dnsSettings.managed</string>
+			<key>PayloadUUID</key>
+			<string>E7A4B10C-2F83-4D6A-9B11-88F0C214A002</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+		</dict>
+	</array>
+	<key>PayloadDescription</key>
+	<string>${escapeXml(description)}</string>
+	<key>PayloadDisplayName</key>
+	<string>${escapeXml(displayName)}</string>
+	<key>PayloadIdentifier</key>
+	<string>com.yangdvu.vip.direct</string>
+	<key>PayloadOrganization</key>
+	<string>YangDvu VIP</string>
+	<key>PayloadRemovalDisallowed</key>
+	<false/>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>E7A4B10C-2F83-4D6A-9B11-88F0C214A000</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>
+`;
+
+  return {
+    xml,
+    fileName: 'YangDvuVIP_Direct_NoShadowrocket.mobileconfig',
+    domainCount: domains.length,
+  };
 }

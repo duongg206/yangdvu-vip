@@ -8,10 +8,15 @@
     "build": "node scripts/bundle-assets.mjs && tsc",
     "typecheck": "node scripts/bundle-assets.mjs && tsc --noEmit",
     "start": "node dist/server.js",
+    "mitm": "node dist/mitm/server.js",
     "deploy": "node scripts/bundle-assets.mjs && wrangler deploy"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "@types/node-forge": "^1.3.14",
     "typescript": "^5.8.0"
+  },
+  "dependencies": {
+    "node-forge": "^1.4.4"
   }
 }

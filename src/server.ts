@@ -35,12 +35,21 @@ import {
   selectTokenPool,
 } from './core/activator.js';
 import {
+  buildDirectMitmMobileconfig,
   buildHostsFile,
   buildSplitDnsMobileconfig,
   validateHttpsUrl,
   validateMobileconfigXml,
   type DnsProfileTier,
 } from './core/dns.js';
+import { handleDohRequest } from './core/doh.js';
+import {
+  extractCertDerBase64,
+  getCertSha256Hex,
+  isValidIpv4,
+  normalizeMitmConfig,
+  type MitmPublicConfig,
+} from './core/mitmStore.js';
 import { APP_ROOT, loadEnvConfig, loadSeedAccounts } from './core/env.js';
 
 const ALLOW_MODULES = new Set([
@@ -108,10 +117,14 @@ async function toWebRequest(req: http.IncomingMessage, fullUrl: string, maxBytes
     if (typeof v === 'string') headers.set(k, v);
     else if (Array.isArray(v)) headers.set(k, v.join(', '));
   }
+  const method = (req.method || 'POST').toUpperCase();
   const raw = Buffer.concat(chunks);
+  if (method === 'GET' || method === 'HEAD') {
+    return new Request(fullUrl, { method, headers });
+  }
   const body = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
   return new Request(fullUrl, {
-    method: req.method || 'POST',
+    method,
     headers,
     body,
   });
@@ -132,6 +145,26 @@ function getLanIps(): string[] {
 }
 
 const LOCAL_AI_KEYS_PATH = path.join(APP_ROOT, 'out', 'ai-keys.json');
+const LOCAL_MITM_CONFIG_PATH = path.join(APP_ROOT, 'data', 'mitm-config.json');
+const LOCAL_CA_CERT_PATH = path.join(APP_ROOT, 'data', 'ca', 'yangdvu-ca.crt');
+
+function loadLocalMitmConfig(): MitmPublicConfig {
+  let raw: Record<string, unknown> = {};
+  try {
+    if (fs.existsSync(LOCAL_MITM_CONFIG_PATH)) {
+      raw = JSON.parse(fs.readFileSync(LOCAL_MITM_CONFIG_PATH, 'utf8')) as Record<string, unknown>;
+    }
+  } catch {}
+  if (!raw.caCertPem && fs.existsSync(LOCAL_CA_CERT_PATH)) {
+    raw.caCertPem = fs.readFileSync(LOCAL_CA_CERT_PATH, 'utf8');
+  }
+  return normalizeMitmConfig(raw, env);
+}
+
+function saveLocalMitmConfig(cfg: MitmPublicConfig): void {
+  fs.mkdirSync(path.dirname(LOCAL_MITM_CONFIG_PATH), { recursive: true });
+  fs.writeFileSync(LOCAL_MITM_CONFIG_PATH, JSON.stringify(cfg, null, 2), 'utf8');
+}
 
 async function loadLocalAiKeys(): Promise<StoredAiKeys> {
   try {
@@ -341,11 +374,75 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    if (req.method === 'GET' && (pathname === '/setup' || pathname === '/cai-dat')) {
+    if ((req.method === 'GET' || req.method === 'POST') && pathname === '/dns-query') {
+      const mitmCfg = loadLocalMitmConfig();
+      const webReq = await toWebRequest(req, reqUrl.toString());
+      const dohResp = await handleDohRequest(webReq, mitmCfg.mitmPublicIp);
+      const buf = Buffer.from(await dohResp.arrayBuffer());
+      res.writeHead(dohResp.status, {
+        'Content-Type': dohResp.headers.get('Content-Type') || 'application/dns-message',
+        'Cache-Control': 'no-store',
+      });
+      res.end(buf);
+      return;
+    }
+
+    if (req.method === 'GET' && (pathname === '/dns/direct.mobileconfig' || pathname === '/install')) {
+      const mitmCfg = loadLocalMitmConfig();
+      const caDerB64 = extractCertDerBase64(mitmCfg.caCertPem);
+      if (!mitmCfg.mitmPublicIp || !caDerB64) {
+        sendText(
+          res,
+          404,
+          'text/plain; charset=utf-8',
+          'Chế độ Direct DNS (Không cần Shadowrocket) chưa được cấu hình IP MITM và Root CA.',
+        );
+        return;
+      }
+      const username = (reqUrl.searchParams.get('user') || '').trim().replace(/[^a-zA-Z0-9_.-]/g, '');
+      const origin = sanitizeBaseUrl(null, req);
+      const ipParam = (reqUrl.searchParams.get('ip') || '').trim();
+      const dohUrl = isValidIpv4(ipParam)
+        ? `${origin}/dns-query?ip=${encodeURIComponent(ipParam)}`
+        : `${origin}/dns-query`;
+      const generated = buildDirectMitmMobileconfig({
+        dohUrl,
+        caCertDerBase64: caDerB64,
+        username: username || undefined,
+      });
+      sendText(res, 200, 'application/x-apple-aspen-config; charset=utf-8', generated.xml, generated.fileName);
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/api/public/mitm-status') {
+      const mitmCfg = loadLocalMitmConfig();
+      const fp = mitmCfg.caCertPem ? await getCertSha256Hex(mitmCfg.caCertPem) : null;
+      sendJson(res, 200, {
+        configured: Boolean(mitmCfg.mitmPublicIp && mitmCfg.caCertPem),
+        dohUrl: `${sanitizeBaseUrl(null, req)}/dns-query`,
+        fingerprintSha256: fp,
+        updatedAt: mitmCfg.updatedAt || null,
+      });
+      return;
+    }
+
+    if (
+      req.method === 'GET' &&
+      (pathname === '/setup' || pathname === '/cai-dat' || pathname === '/friends' || pathname === '/kich-hoat')
+    ) {
       const setupPath = path.join(APP_ROOT, 'public', 'setup.html');
       const rawDefaultDoh = typeof env.DNS_DOH_URL === 'string' ? env.DNS_DOH_URL.trim() : '';
       const safeDefaultDoh = validateHttpsUrl(rawDefaultDoh) ? rawDefaultDoh : '';
-      const html = fs.readFileSync(setupPath, 'utf8').replace(/__DEFAULT_DOH_URL__/g, safeDefaultDoh);
+      const mitmCfg = loadLocalMitmConfig();
+      const mitmReady = Boolean(mitmCfg.mitmPublicIp && extractCertDerBase64(mitmCfg.caCertPem));
+      const fp = mitmReady ? (await getCertSha256Hex(mitmCfg.caCertPem)) || '' : '';
+      const origin = sanitizeBaseUrl(null, req);
+      const html = fs
+        .readFileSync(setupPath, 'utf8')
+        .replace(/__DEFAULT_DOH_URL__/g, safeDefaultDoh)
+        .replace(/__DIRECT_MITM_READY__/g, mitmReady ? 'true' : 'false')
+        .replace(/__DIRECT_MITM_DOH__/g, `${origin}/dns-query`)
+        .replace(/__DIRECT_MITM_FP__/g, fp);
       sendText(res, 200, 'text/html; charset=utf-8', html);
       return;
     }
@@ -613,6 +710,61 @@ const server = http.createServer(async (req, res) => {
         content: generated.xml,
         savedPath,
       });
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/api/mitm/config') {
+      const cfg = loadLocalMitmConfig();
+      const fp = cfg.caCertPem ? await getCertSha256Hex(cfg.caCertPem) : null;
+      const origin = sanitizeBaseUrl(null, req);
+      sendJson(res, 200, {
+        success: true,
+        mitmPublicIp: cfg.mitmPublicIp,
+        hasCaCert: Boolean(cfg.caCertPem),
+        fingerprintSha256: fp,
+        updatedAt: cfg.updatedAt,
+        dohUrl: `${origin}/dns-query`,
+        directDownloadUrl: `${origin}/dns/direct.mobileconfig`,
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/api/mitm/config') {
+      const body = await readJsonBody(req, 128 * 1024);
+      const current = loadLocalMitmConfig();
+      const rawIp = typeof body.mitmPublicIp === 'string' ? body.mitmPublicIp.trim() : current.mitmPublicIp;
+      const rawPem = typeof body.caCertPem === 'string' ? body.caCertPem.trim() : current.caCertPem;
+      if (!isValidIpv4(rawIp)) {
+        sendJson(res, 400, { success: false, error: 'IPv4 MITM không hợp lệ.' });
+        return;
+      }
+      if (!extractCertDerBase64(rawPem)) {
+        sendJson(res, 400, { success: false, error: 'CA Certificate PEM không hợp lệ.' });
+        return;
+      }
+      const nextCfg = {
+        mitmPublicIp: rawIp,
+        caCertPem: rawPem,
+        updatedAt: new Date().toISOString(),
+      };
+      saveLocalMitmConfig(nextCfg);
+      const fp = await getCertSha256Hex(rawPem);
+      const origin = sanitizeBaseUrl(null, req);
+      sendJson(res, 200, {
+        success: true,
+        mitmPublicIp: nextCfg.mitmPublicIp,
+        hasCaCert: true,
+        fingerprintSha256: fp,
+        updatedAt: nextCfg.updatedAt,
+        dohUrl: `${origin}/dns-query`,
+        directDownloadUrl: `${origin}/dns/direct.mobileconfig`,
+      });
+      return;
+    }
+
+    if (req.method === 'DELETE' && pathname === '/api/mitm/config') {
+      saveLocalMitmConfig({ mitmPublicIp: '', caCertPem: '', updatedAt: '' });
+      sendJson(res, 200, { success: true });
       return;
     }
 

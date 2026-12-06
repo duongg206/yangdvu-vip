@@ -248,6 +248,19 @@
     </ol>
   </div>
 
+  <div class="section" id="directMitmSection" style="display:none; border-color: rgba(52,211,153,.45);">
+    <span class="step-badge" style="background:rgba(52,211,153,.14);color:var(--green);border-color:rgba(52,211,153,.35);">KHÔNG CẦN SHADOWROCKET · DIRECT DNS + CA</span>
+    <h2>Cài 1 File Hồ Sơ cho Bạn Bè (Không cần tải app VPN)</h2>
+    <p class="sub">Dành cho iPhone không có Shadowrocket: gói sẵn <strong>YangDvu VIP Root CA</strong> + DoH riêng (<code id="directDohText"></code>) để dùng Gold, 60s, Digicam &amp; AI Filter.</p>
+    <a id="btnDirectMitm" class="btn-dns" href="/dns/direct.mobileconfig">Tải Hồ Sơ Locket Gold Trực Tiếp (.mobileconfig)</a>
+    <ol class="steps-ol" style="margin-top:10px;">
+      <li>Mở bằng <strong>Safari</strong>, bấm nút xanh phía trên và chọn <strong>Cho phép</strong> tải hồ sơ.</li>
+      <li>Vào <strong>Cài đặt iPhone -&gt; Đã tải về hồ sơ -&gt; Cài đặt</strong>.</li>
+      <li>Vào <strong>Cài đặt chung -&gt; Giới thiệu -&gt; Cài đặt tin cậy chứng nhận</strong>, bật công tắc tin cậy <strong>YangDvu VIP Root CA</strong>.</li>
+      <li>Đóng hẳn app <strong>Locket</strong> khỏi đa nhiệm (hoặc xóa đi tải lại từ App Store nếu trước đó bị lưu trạng thái cũ) rồi mở lại.</li>
+    </ol>
+  </div>
+
   <div class="section" id="dnsSection">
     <span class="step-badge">TÙY CHỌN · DNS CHỐNG THU HỒI (NEXTDNS)</span>
     <h2>Hồ sơ DNS giữ Gold &amp; an toàn app Ngân hàng VN</h2>
@@ -260,6 +273,8 @@
 
 <script>
   const DEFAULT_DOH = "__DEFAULT_DOH_URL__";
+  const DIRECT_MITM_READY = "__DIRECT_MITM_READY__" === "true";
+  const DIRECT_MITM_DOH = "__DIRECT_MITM_DOH__";
 
   function updateLinks() {
     const origin = window.location.origin.replace(/\/+$/, "");
@@ -292,6 +307,16 @@
       dnsSec.style.display = "block";
     } else {
       dnsSec.style.display = "none";
+    }
+
+    const directSec = document.getElementById("directMitmSection");
+    if (DIRECT_MITM_READY && directSec) {
+      const qDirect = new URLSearchParams();
+      if (user) qDirect.set("user", user);
+      const qStr = qDirect.toString();
+      document.getElementById("directDohText").textContent = DIRECT_MITM_DOH || `${origin}/dns-query`;
+      document.getElementById("btnDirectMitm").href = `${origin}/dns/direct.mobileconfig${qStr ? "?" + qStr : ""}`;
+      directSec.style.display = "block";
     }
   }
 

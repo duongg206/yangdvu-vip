@@ -6,6 +6,9 @@ src/generated/
 .env
 .env.*
 !.env.example
+data/
+*.key
+*.pem
 token_config.json
 accounts.txt
 *.log

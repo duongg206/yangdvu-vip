@@ -204,6 +204,21 @@
       </div>
       <div id="dnsLog" class="log mono">Nhập DoH URL của riêng VXNQR để tạo cấu hình chặn thu hồi Locket Gold.</div>
     </div>
+
+    <div class="card">
+      <h3 style="margin:0 0 8px; color: var(--green);">Direct DNS + Root CA (Cho bạn bè dùng KHÔNG cần Shadowrocket)</h3>
+      <p style="margin:0 0 10px; font-size:13px; color:var(--muted);">Khi chạy <code>npm run mitm</code> trên PC (đã mở port <code>443</code>) hoặc VPS Ubuntu, điền IPv4 công cộng và nội dung public chứng chỉ <code>data/ca/yangdvu-ca.crt</code> (không bao giờ tải lên <code>ca.key</code>). Sau khi lưu, Worker mở DoH tại <code>/dns-query</code> và sinh file <code>/dns/direct.mobileconfig</code> (tự hiện trên <code>/setup</code>).</p>
+      <label for="mitmIpInput">IPv4 công cộng của máy chạy MITM (PC mở port 443 hoặc IP VPS)</label>
+      <input id="mitmIpInput" type="text" placeholder="Ví dụ: 1.53.225.66 hoặc IP VPS Ubuntu" />
+      <label for="mitmCertInput">Public Root CA Certificate (<code>-----BEGIN CERTIFICATE----- ...</code>)</label>
+      <textarea id="mitmCertInput" rows="4" placeholder="Dán nội dung file data/ca/yangdvu-ca.crt vào đây (hoặc chạy: npm run mitm -- --sync --password MAT_KHAU)"></textarea>
+      <div class="btns">
+        <button class="btn-gold" onclick="saveMitmConfig()">Lưu cấu hình Direct MITM</button>
+        <a class="btn-blue btn-link" href="/dns/direct.mobileconfig" target="_blank">Tải .mobileconfig Trực Tiếp</a>
+        <button class="btn-sec" onclick="clearMitmConfig()">Tắt Direct MITM</button>
+      </div>
+      <div id="mitmLog" class="log mono">Chưa cấu hình Direct MITM.</div>
+    </div>
   </section>
 
   <!-- TAB 3: SHADOWROCKET MODULES -->
@@ -456,6 +471,46 @@
       }
     }
     logTo('dnsLog', `Thành công: ${res.fileName}` + (res.savedPath ? `\nĐã lưu tại: ${res.savedPath}` : '') + `\nSố domain: ${res.domainCount || '-'}`);
+  }
+
+  async function refreshMitmConfig() {
+    try {
+      const r = await fetch('/api/mitm/config');
+      if (!r.ok) return;
+      const cfg = await r.json();
+      if (cfg.mitmPublicIp) document.getElementById('mitmIpInput').value = cfg.mitmPublicIp;
+      const active = Boolean(cfg.mitmPublicIp && cfg.hasCaCert);
+      logTo(
+        'mitmLog',
+        active
+          ? `Đang BẬT Direct MITM\n- MITM IP: ${cfg.mitmPublicIp}\n- DoH URL: ${cfg.dohUrl}\n- CA SHA256: ${cfg.fingerprintSha256 || '-'}\n- File tải cho bạn bè: ${cfg.directDownloadUrl}`
+          : 'Chưa cấu hình đầy đủ (cần cả IPv4 công cộng và Public Root CA).'
+      );
+    } catch {}
+  }
+
+  async function saveMitmConfig() {
+    const mitmPublicIp = document.getElementById('mitmIpInput').value.trim();
+    const caCertPem = document.getElementById('mitmCertInput').value.trim();
+    const res = await postApi('/api/mitm/config', {
+      mitmPublicIp,
+      ...(caCertPem ? { caCertPem } : {}),
+    });
+    if (!res.success) {
+      logTo('mitmLog', res.error || 'Lỗi lưu cấu hình MITM', true);
+      return;
+    }
+    logTo('mitmLog', `Đã lưu!\n- MITM IP: ${res.mitmPublicIp}\n- CA SHA256: ${res.fingerprintSha256}\n- Link tải cho bạn bè: ${res.directDownloadUrl}`);
+  }
+
+  async function clearMitmConfig() {
+    const r = await fetch('/api/mitm/config', { method: 'DELETE' });
+    const res = await r.json();
+    if (res.success) {
+      document.getElementById('mitmIpInput').value = '';
+      document.getElementById('mitmCertInput').value = '';
+      logTo('mitmLog', 'Đã tắt chế độ Direct MITM trên Worker.');
+    }
   }
 
   function buildModuleUrl(modName) {
@@ -719,6 +774,7 @@
       });
       renderAiInfo(info);
       await refreshAiKeys();
+      await refreshMitmConfig();
       if (info.defaultDohUrl) document.getElementById('dohInput').value = info.defaultDohUrl;
       if (info.runtime === 'cloudflare-workers') {
         document.getElementById('envBadge').textContent = info.authEnabled ? 'CF Workers · Admin Locked' : 'Cloudflare Workers · HTTPS 24/7';

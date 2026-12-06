@@ -46,6 +46,8 @@ export interface EnvConfig {
   OPENAI_IMAGE_MODEL?: string;
   WORKERS_AI_MODEL?: string;
   ADMIN_PASSWORD?: string;
+  MITM_PUBLIC_IP?: string;
+  MITM_CA_CERT_PEM?: string;
   AI?: AiBinding;
   AI_CACHE?: KvNamespaceBinding;
   PORT?: string;

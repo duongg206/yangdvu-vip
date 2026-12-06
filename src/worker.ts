@@ -25,12 +25,21 @@ import {
   selectTokenPool,
 } from './core/activator.js';
 import {
+  buildDirectMitmMobileconfig,
   buildHostsFile,
   buildSplitDnsMobileconfig,
   validateHttpsUrl,
   validateMobileconfigXml,
   type DnsProfileTier,
 } from './core/dns.js';
+import { handleDohRequest } from './core/doh.js';
+import {
+  extractCertDerBase64,
+  getCertSha256Hex,
+  isValidIpv4,
+  loadKvMitmConfig,
+  saveKvMitmConfig,
+} from './core/mitmStore.js';
 import type { EnvConfig } from './core/types.js';
 import { INDEX_HTML, MODULES, MODULE_SCRIPTS, SETUP_HTML } from './generated/staticAssets.js';
 
@@ -209,10 +218,67 @@ export default {
         });
       }
 
-      if (request.method === 'GET' && (pathname === '/setup' || pathname === '/cai-dat')) {
+      if ((request.method === 'GET' || request.method === 'POST') && pathname === '/dns-query') {
+        const mitmCfg = await loadKvMitmConfig(env);
+        return await handleDohRequest(request, mitmCfg.mitmPublicIp);
+      }
+
+      if (request.method === 'GET' && (pathname === '/dns/direct.mobileconfig' || pathname === '/install')) {
+        const mitmCfg = await loadKvMitmConfig(env);
+        const caDerB64 = extractCertDerBase64(mitmCfg.caCertPem);
+        if (!mitmCfg.mitmPublicIp || !caDerB64) {
+          return textResponse(
+            404,
+            'text/plain; charset=utf-8',
+            'Chế độ Direct DNS (Không cần Shadowrocket) chưa được cấu hình IP MITM và Root CA trên server.',
+          );
+        }
+        const username = (reqUrl.searchParams.get('user') || '').trim().replace(/[^a-zA-Z0-9_.-]/g, '');
+        const ipParam = (reqUrl.searchParams.get('ip') || '').trim();
+        const dohUrl = isValidIpv4(ipParam)
+          ? `${reqUrl.origin}/dns-query?ip=${encodeURIComponent(ipParam)}`
+          : `${reqUrl.origin}/dns-query`;
+        const generated = buildDirectMitmMobileconfig({
+          dohUrl,
+          caCertDerBase64: caDerB64,
+          username: username || undefined,
+        });
+        return textResponse(
+          200,
+          'application/x-apple-aspen-config; charset=utf-8',
+          generated.xml,
+          generated.fileName,
+        );
+      }
+
+      if (request.method === 'GET' && pathname === '/api/public/mitm-status') {
+        const mitmCfg = await loadKvMitmConfig(env);
+        const fp = mitmCfg.caCertPem ? await getCertSha256Hex(mitmCfg.caCertPem) : null;
+        return jsonResponse(
+          200,
+          {
+            configured: Boolean(mitmCfg.mitmPublicIp && mitmCfg.caCertPem),
+            dohUrl: `${reqUrl.origin}/dns-query`,
+            fingerprintSha256: fp,
+            updatedAt: mitmCfg.updatedAt || null,
+          },
+          { 'Access-Control-Allow-Origin': '*' },
+        );
+      }
+
+      if (
+        request.method === 'GET' &&
+        (pathname === '/setup' || pathname === '/cai-dat' || pathname === '/friends' || pathname === '/kich-hoat')
+      ) {
         const rawDefaultDoh = typeof env.DNS_DOH_URL === 'string' ? env.DNS_DOH_URL.trim() : '';
         const safeDefaultDoh = validateHttpsUrl(rawDefaultDoh) ? rawDefaultDoh : '';
-        const html = SETUP_HTML.replace(/__DEFAULT_DOH_URL__/g, safeDefaultDoh);
+        const mitmCfg = await loadKvMitmConfig(env);
+        const mitmReady = Boolean(mitmCfg.mitmPublicIp && extractCertDerBase64(mitmCfg.caCertPem));
+        const fp = mitmReady ? (await getCertSha256Hex(mitmCfg.caCertPem)) || '' : '';
+        const html = SETUP_HTML.replace(/__DEFAULT_DOH_URL__/g, safeDefaultDoh)
+          .replace(/__DIRECT_MITM_READY__/g, mitmReady ? 'true' : 'false')
+          .replace(/__DIRECT_MITM_DOH__/g, `${reqUrl.origin}/dns-query`)
+          .replace(/__DIRECT_MITM_FP__/g, fp);
         return textResponse(200, 'text/html; charset=utf-8', html);
       }
 
@@ -456,6 +522,55 @@ export default {
           domainCount: generated.domainCount,
           content: generated.xml,
         });
+      }
+
+      if (request.method === 'GET' && pathname === '/api/mitm/config') {
+        const cfg = await loadKvMitmConfig(env);
+        const fp = cfg.caCertPem ? await getCertSha256Hex(cfg.caCertPem) : null;
+        return jsonResponse(200, {
+          success: true,
+          mitmPublicIp: cfg.mitmPublicIp,
+          hasCaCert: Boolean(cfg.caCertPem),
+          fingerprintSha256: fp,
+          updatedAt: cfg.updatedAt,
+          dohUrl: `${reqUrl.origin}/dns-query`,
+          directDownloadUrl: `${reqUrl.origin}/dns/direct.mobileconfig`,
+        });
+      }
+
+      if (request.method === 'POST' && pathname === '/api/mitm/config') {
+        const body = await readJsonBody(request, 128 * 1024);
+        const current = await loadKvMitmConfig(env);
+        const rawIp = typeof body.mitmPublicIp === 'string' ? body.mitmPublicIp.trim() : current.mitmPublicIp;
+        const rawPem = typeof body.caCertPem === 'string' ? body.caCertPem.trim() : current.caCertPem;
+
+        if (!isValidIpv4(rawIp)) {
+          return jsonResponse(400, { success: false, error: 'IPv4 MITM không hợp lệ.' });
+        }
+        if (!extractCertDerBase64(rawPem)) {
+          return jsonResponse(400, { success: false, error: 'CA Certificate PEM không hợp lệ (chỉ dán chứng chỉ công khai -----BEGIN CERTIFICATE-----).' });
+        }
+        const nextCfg = {
+          mitmPublicIp: rawIp,
+          caCertPem: rawPem,
+          updatedAt: new Date().toISOString(),
+        };
+        await saveKvMitmConfig(env, nextCfg);
+        const fp = await getCertSha256Hex(rawPem);
+        return jsonResponse(200, {
+          success: true,
+          mitmPublicIp: nextCfg.mitmPublicIp,
+          hasCaCert: true,
+          fingerprintSha256: fp,
+          updatedAt: nextCfg.updatedAt,
+          dohUrl: `${reqUrl.origin}/dns-query`,
+          directDownloadUrl: `${reqUrl.origin}/dns/direct.mobileconfig`,
+        });
+      }
+
+      if (request.method === 'DELETE' && pathname === '/api/mitm/config') {
+        await saveKvMitmConfig(env, { mitmPublicIp: '', caCertPem: '', updatedAt: '' });
+        return jsonResponse(200, { success: true });
       }
 
       return jsonResponse(404, { success: false, error: 'Endpoint không tồn tại.' });
