@@ -57,6 +57,7 @@ const ALLOW_JS_SCRIPTS = new Set([
   'locket_camui.js',
   'locket_ai_catalog.js',
   'locket_ai_filter.js',
+  'locket_rc_us.js',
   'locket_req_gate.js',
   'locket_badge_local.js',
   'locket_catalog_probe.js',
@@ -304,7 +305,10 @@ const server = http.createServer(async (req, res) => {
       const result = await runAiImageEdit(env, input, storedKeys);
       const id = storeLocalAiImage(result.imageBytes, result.mimeType);
       const origin = `http://${req.headers.host || `127.0.0.1:${port}`}`;
-      const outputUrl = `${origin}/ai-img/${id}`;
+      const isLocketModule = String(req.headers['x-yangdvu-module'] || '').trim() === 'YangDvu_Locket_AI';
+      const outputUrl = isLocketModule
+        ? `https://api.locketcamera.com/media/ydv_${id}.jpg`
+        : `${origin}/ai-img/${id}`;
       const payload = buildLocketFilterResponse(outputUrl, {
         provider: result.provider,
         model: result.model,
@@ -473,7 +477,10 @@ const server = http.createServer(async (req, res) => {
       const result = await runAiImageEdit(env, input, storedKeys);
       const id = storeLocalAiImage(result.imageBytes, result.mimeType);
       const origin = `http://${req.headers.host || `127.0.0.1:${port}`}`;
-      const outputUrl = `${origin}/ai-img/${id}`;
+      const isLocketModule = String(req.headers['x-yangdvu-module'] || '').trim() === 'YangDvu_Locket_AI';
+      const outputUrl = isLocketModule
+        ? `https://api.locketcamera.com/media/ydv_${id}.jpg`
+        : `${origin}/ai-img/${id}`;
       const payload = buildLocketFilterResponse(outputUrl, {
         provider: result.provider,
         model: result.model,

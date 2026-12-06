@@ -158,7 +158,11 @@ export default {
               metadata: { contentType: result.mimeType },
             });
             storage = 'kv';
-            outputUrl = `${reqUrl.origin}/ai-img/${id}`;
+            const isLocketModule =
+              String(request.headers.get('X-YangDvu-Module') || '').trim() === 'YangDvu_Locket_AI';
+            outputUrl = isLocketModule
+              ? `https://api.locketcamera.com/media/ydv_${id}.jpg`
+              : `${reqUrl.origin}/ai-img/${id}`;
           } catch {
             storage = 'data-uri';
           }
@@ -334,7 +338,11 @@ export default {
               metadata: { contentType: result.mimeType },
             });
             storage = 'kv';
-            outputUrl = `${reqUrl.origin}/ai-img/${id}`;
+            const isLocketModule =
+              String(request.headers.get('X-YangDvu-Module') || '').trim() === 'YangDvu_Locket_AI';
+            outputUrl = isLocketModule
+              ? `https://api.locketcamera.com/media/ydv_${id}.jpg`
+              : `${reqUrl.origin}/ai-img/${id}`;
           } catch {
             storage = 'data-uri';
           }

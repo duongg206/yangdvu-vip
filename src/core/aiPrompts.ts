@@ -121,6 +121,7 @@ export const STICKER_ID_MAP: Record<string, string> = {
   frame_happy_snap: 'pb_vintage',
   frame_sky_diary: 'pb_galaxy',
   frame_classic_pb: 'photoboot',
+  ai_sweet_hearts: 'sweet_hearts',
 };
 
 export const AI_PROMPTS: Record<string, string> = {
@@ -292,6 +293,18 @@ export const AI_PROMPTS: Record<string, string> = {
     'Show the person in the photo with the exact same pose and background, with cool indigo 90s denim film tones and crisp street-snap contrast.',
   pb_single_film_nostalgia:
     'Show the person in the photo with the exact same pose and background, with warm 35mm analog film nostalgia, creamy highlights, and natural Kodak Portra color palette.',
+  ai_tai_tho:
+    'Show the person in the photo with the exact same pose, facial features, and background, wearing cute fluffy pastel bunny ears headband on top of their head, modern iPhone selfie lighting.',
+  ai_mu_ngu_khoc:
+    'Show the person in the photo with the exact same pose and background, wearing a funny cozy oversized blue-white striped sleeping cap with dramatic anime-style sparkle tears under the eyes.',
+  ai_jollibee:
+    'Show the person in the photo with the exact same pose and background, wearing a cheerful red-and-gold fast-food mascot cap and warm restaurant-bright iPhone camera lighting.',
+  ai_nak_ve_than:
+    'Show the person in the photo with the exact same pose and background, styled as an epic fantasy cyberpunk warrior wearing sleek glowing futuristic armor shoulders and subtle neon aura.',
+  ai_gojo_satoru:
+    'Show the person in the photo with the exact same pose and background, styled like Satoru Gojo from Jujutsu Kaisen wearing dark navy high-collar jujutsu attire, round dark sunglasses, spiky silver-white hair, and glowing blue infinity energy aura.',
+  ai_shopee_food:
+    'Show the person in the photo with the exact same pose and background, wearing a bright orange food delivery helmet and orange jacket with crisp outdoor daylight.',
 };
 
 export const AI_FILTER_PRESETS: AiFilterPreset[] = [
@@ -343,6 +356,12 @@ export const AI_FILTER_PRESETS: AiFilterPreset[] = [
   { id: 'pb_single_film_nostalgia', name: 'Khung Film Hoài Cổ', category: 'Photobooth' },
   { id: 'khung_hello_kitty_pastel_ngot_ngao', name: 'Hello Kitty Ngọt Ngào', category: 'Khung Trend' },
   { id: 'locket', name: 'Practical Magic 2', category: 'Sự kiện' },
+  { id: 'ai_tai_tho', name: 'Tai Thỏ Cute', category: 'AI 3D Hot' },
+  { id: 'ai_gojo_satoru', name: 'Gojo Satoru', category: 'AI 3D Hot' },
+  { id: 'ai_jollibee', name: 'Jollibee Vibe', category: 'Hóa trang' },
+  { id: 'ai_nak_ve_than', name: 'Chiến Thần Neon', category: 'AI 3D Hot' },
+  { id: 'ai_mu_ngu_khoc', name: 'Mũ Ngủ Khóc Nhè', category: 'Hài hước' },
+  { id: 'ai_shopee_food', name: 'Shipper Cam', category: 'Hài hước' },
 ];
 
 export function resolveAiPrompt(input: { filterId?: string; prompt?: string }): {
@@ -352,12 +371,23 @@ export function resolveAiPrompt(input: { filterId?: string; prompt?: string }): 
 } {
   const rawFilterId = (input.filterId || '').trim();
   const normalizedFilter = rawFilterId.toLowerCase();
-  const mappedId = STICKER_ID_MAP[normalizedFilter] || normalizedFilter || 'watercolor_art';
+  const unprefixedFilter = normalizedFilter.replace(/^(stk_dio_|stk_|ai_)/, '');
+  const mappedId =
+    STICKER_ID_MAP[normalizedFilter] ||
+    (AI_PROMPTS[normalizedFilter] ? normalizedFilter : '') ||
+    STICKER_ID_MAP[unprefixedFilter] ||
+    unprefixedFilter ||
+    'watercolor_art';
 
   const rawPrompt = (input.prompt || '').trim();
   if (rawPrompt) {
     const rawPromptLower = rawPrompt.toLowerCase();
-    const mappedFromPrompt = STICKER_ID_MAP[rawPromptLower] || rawPromptLower;
+    const unprefixedPrompt = rawPromptLower.replace(/^(stk_dio_|stk_|ai_)/, '');
+    const mappedFromPrompt =
+      STICKER_ID_MAP[rawPromptLower] ||
+      (AI_PROMPTS[rawPromptLower] ? rawPromptLower : '') ||
+      STICKER_ID_MAP[unprefixedPrompt] ||
+      unprefixedPrompt;
     if (AI_PROMPTS[mappedFromPrompt]) {
       return { canonicalFilterId: mappedId, prompt: AI_PROMPTS[mappedFromPrompt], source: 'preset' };
     }
@@ -370,14 +400,14 @@ export function resolveAiPrompt(input: { filterId?: string; prompt?: string }): 
     }
   }
 
+  if (AI_PROMPTS[normalizedFilter]) {
+    return { canonicalFilterId: normalizedFilter, prompt: AI_PROMPTS[normalizedFilter], source: 'preset' };
+  }
   if (AI_PROMPTS[mappedId]) {
     return { canonicalFilterId: mappedId, prompt: AI_PROMPTS[mappedId], source: 'preset' };
   }
-  if (rawFilterId && AI_PROMPTS[normalizedFilter]) {
-    return { canonicalFilterId: normalizedFilter, prompt: AI_PROMPTS[normalizedFilter], source: 'preset' };
-  }
 
-  const readable = mappedId.replace(/^stk_/, '').replace(/_/g, ' ');
+  const readable = mappedId.replace(/^(stk_|ai_)/, '').replace(/_/g, ' ');
   return {
     canonicalFilterId: mappedId,
     prompt: `Show the person in the photo with the exact same pose and background, styled with a ${readable} aesthetic and modern iPhone camera look.`,

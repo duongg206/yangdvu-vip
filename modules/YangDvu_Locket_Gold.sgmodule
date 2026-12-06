@@ -22,10 +22,11 @@ DOMAIN,ingest.sentry.io,REJECT
 ^https?:\/\/api\.locketcamera\.com\/.+ header-del If-None-Match
 
 [Script]
-ydv_delete_header = type=http-request,pattern=^https?:\/\/(api\.revenuecat\.com\/.+\/(receipts|subscribers)|firebaseremoteconfig\.googleapis\.com\/v1\/projects\/locket-4252a\/.+),script-path=__BASE_URL__/modules/js/deleteHeader.js,timeout=30
-ydv_revenuecat = type=http-response,pattern=^https?:\/\/api\.revenuecat\.com\/.+\/(receipts|subscribers),script-path=__BASE_URL__/modules/js/locket_revenuecat.js,requires-body=true,max-size=-1,timeout=30
-ydv_camui = type=http-response,pattern=^https?:\/\/firebaseremoteconfig\.googleapis\.com\/v1\/projects\/locket-4252a\/.+,requires-body=1,max-size=-1,script-path=__BASE_URL__/modules/js/locket_camui.js,timeout=30
-ydv_badge_local = type=http-response,pattern=^https?:\/\/api\.locketcamera\.com\/.+,requires-body=true,max-size=-1,script-path=__BASE_URL__/modules/js/locket_badge_local.js,argument="all_friends=false",timeout=30
+ydv_delete_header = type=http-request,pattern=^https?:\/\/api\.revenuecat\.com\/.+\/(receipts|subscribers),script-path=__BASE_URL__/modules/js/deleteHeader.js?v=20261206_4,timeout=30
+ydv_rc_us = type=http-request,pattern=^https?:\/\/firebaseremoteconfig\.googleapis\.com\/v1\/projects\/locket-4252a\/namespaces\/firebase:fetch,requires-body=true,max-size=0,script-path=__BASE_URL__/modules/js/locket_rc_us.js?v=20261206_4,timeout=15
+ydv_revenuecat = type=http-response,pattern=^https?:\/\/api\.revenuecat\.com\/.+\/(receipts|subscribers),script-path=__BASE_URL__/modules/js/locket_revenuecat.js?v=20261206_4,requires-body=true,max-size=-1,timeout=30
+ydv_camui = type=http-response,pattern=^https?:\/\/firebaseremoteconfig\.googleapis\.com\/v1\/projects\/locket-4252a\/.+,requires-body=1,max-size=-1,script-path=__BASE_URL__/modules/js/locket_camui.js?v=20261206_4,timeout=30
+ydv_badge_local = type=http-response,pattern=^https?:\/\/api\.locketcamera\.com\/.+,requires-body=true,max-size=-1,script-path=__BASE_URL__/modules/js/locket_badge_local.js?v=20261206_4,argument="all_friends=false",timeout=30
 
 [Host]
 firebaseremoteconfigrealtime.googleapis.com = 0.0.0.0

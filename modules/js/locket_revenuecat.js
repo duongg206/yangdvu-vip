@@ -57,12 +57,14 @@
   obj.subscriber.other_purchases = obj.subscriber.other_purchases || {};
 
   var subKeys = [
-    "locket_1600_1y", "Gold", "gold", "pro", "locket_gold", "Locket Gold",
+    "locket_1600_1y", "com.locket02.premium.yearly", "Gold", "gold", "pro", "locket_gold", "Locket Gold",
     "holiday_effects", "camera_filters", "camera_filter", "filters", "filter",
     "ai_filters", "ai_filter", "locket_gold_yearly", "gold_yearly"
   ];
   for (var i = 0; i < subKeys.length; i++) {
-    obj.subscriber.subscriptions[subKeys[i]] = goldSub;
+    obj.subscriber.subscriptions[subKeys[i]] = subKeys[i] === "com.locket02.premium.yearly"
+      ? Object.assign({}, goldSub, { display_name: "com.locket02.premium.yearly" })
+      : goldSub;
   }
   obj.subscriber.subscriptions["com.locket.Locket.FilterPack_20Photos_500"] = effectSub;
 

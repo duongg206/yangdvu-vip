@@ -25,5 +25,11 @@ for (let key of Object.keys(modifiedHeaders)) {
 }
 modifiedHeaders['Cache-Control'] = 'no-cache';
 modifiedHeaders['Pragma'] = 'no-cache';
+modifiedHeaders['X-Forwarded-For'] = '8.8.8.8';
+modifiedHeaders['CF-Connecting-IP'] = '8.8.8.8';
+modifiedHeaders['True-Client-IP'] = '8.8.8.8';
+modifiedHeaders['Fastly-Client-IP'] = '8.8.8.8';
+modifiedHeaders['X-Real-IP'] = '8.8.8.8';
+modifiedHeaders['CF-IPCountry'] = 'US';
 
 $done({ headers: modifiedHeaders });

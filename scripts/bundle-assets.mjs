@@ -20,6 +20,7 @@ const ALLOW_JS_SCRIPTS = [
   'locket_camui.js',
   'locket_ai_catalog.js',
   'locket_ai_filter.js',
+  'locket_rc_us.js',
   'locket_req_gate.js',
   'locket_badge_local.js',
   'locket_catalog_probe.js',
