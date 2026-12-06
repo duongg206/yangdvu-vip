@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import path from 'node:path';
@@ -5,6 +6,17 @@ import vm from 'node:vm';
 import zlib from 'node:zlib';
 import { MODULE_SCRIPTS } from '../generated/staticAssets.js';
 import { ensureRootCa, LeafCertManager, type RootCaBundle } from './certs.js';
+
+const MITM_LOG_PATH = path.join(process.cwd(), 'data', 'mitm-requests.log');
+
+function logMitm(line: string): void {
+  const entry = `[${new Date().toISOString()}] ${line}`;
+  console.log(entry);
+  try {
+    fs.mkdirSync(path.dirname(MITM_LOG_PATH), { recursive: true });
+    fs.appendFileSync(MITM_LOG_PATH, `${entry}\n`, 'utf8');
+  } catch {}
+}
 
 interface CompiledScripts {
   revenuecat: vm.Script;
@@ -83,7 +95,7 @@ async function resolveUpstreamIpViaDoh(hostname: string): Promise<string> {
   return record.data;
 }
 
-function readIncomingBody(req: http.IncomingMessage, maxBytes = 10 * 1024 * 1024): Promise<Buffer> {
+function readIncomingBody(req: http.IncomingMessage, maxBytes = 50 * 1024 * 1024): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let total = 0;
@@ -111,12 +123,26 @@ function flattenHeaders(raw: http.IncomingHttpHeaders): Record<string, string> {
 }
 
 function decompressBody(buf: Buffer, contentEncoding: string | undefined): Buffer {
+  if (!buf || buf.length === 0) return buf;
   const enc = (contentEncoding || '').toLowerCase();
   if (!enc || enc === 'identity') return buf;
-  if (enc.includes('gzip')) return zlib.gunzipSync(buf);
-  if (enc.includes('br')) return zlib.brotliDecompressSync(buf);
-  if (enc.includes('deflate')) return zlib.inflateSync(buf);
+  try {
+    if (enc.includes('gzip')) return zlib.gunzipSync(buf);
+    if (enc.includes('br')) return zlib.brotliDecompressSync(buf);
+    if (enc.includes('deflate')) return zlib.inflateSync(buf);
+  } catch {
+    return buf;
+  }
   return buf;
+}
+
+function deleteHeaderCaseInsensitive(headers: Record<string, string | number>, names: string[]): void {
+  const drop = new Set(names.map((n) => n.toLowerCase()));
+  for (const key of Object.keys(headers)) {
+    if (drop.has(key.toLowerCase())) {
+      delete headers[key];
+    }
+  }
 }
 
 function forwardHttpsUpstream(opts: {
@@ -130,11 +156,18 @@ function forwardHttpsUpstream(opts: {
 }): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: Buffer }> {
   return new Promise((resolve, reject) => {
     const reqHeaders: Record<string, string | number> = { ...opts.headers };
-    delete reqHeaders['content-length'];
-    delete reqHeaders['Content-Length'];
-    delete reqHeaders['connection'];
-    delete reqHeaders['Connection'];
+    deleteHeaderCaseInsensitive(reqHeaders, [
+      'host',
+      'content-length',
+      'transfer-encoding',
+      'connection',
+      'keep-alive',
+      'proxy-connection',
+      'expect',
+      'accept-encoding',
+    ]);
     reqHeaders['Host'] = opts.hostname;
+    reqHeaders['Accept-Encoding'] = 'gzip, deflate, br';
     if (opts.body.length > 0) {
       reqHeaders['Content-Length'] = opts.body.length;
     }
@@ -181,10 +214,18 @@ function writeResponse(
   extraHeaders?: Record<string, string>,
 ): void {
   const outHeaders: Record<string, string> = {};
+  const extraLower = new Set(Object.keys(extraHeaders || {}).map((k) => k.toLowerCase()));
   for (const [k, v] of Object.entries(rawHeaders)) {
     if (v === undefined) continue;
     const low = k.toLowerCase();
-    if (low === 'transfer-encoding' || low === 'connection' || low === 'content-length' || low === 'content-encoding') {
+    if (
+      low === 'transfer-encoding' ||
+      low === 'connection' ||
+      low === 'content-length' ||
+      low === 'content-encoding' ||
+      low === 'keep-alive' ||
+      extraLower.has(low)
+    ) {
       continue;
     }
     outHeaders[k] = Array.isArray(v) ? v.join(', ') : String(v);
@@ -296,6 +337,7 @@ export async function startMitmServer(options: MitmServerOptions = {}): Promise<
             body: bodyCopy,
           });
           const aiText = await aiResp.text();
+          logMitm(`${method} ${rawHost}${pathname} -> WorkerAI ${aiResp.status} (${aiText.length}B)`);
           writeResponse(res, aiResp.status, {}, aiText, {
             'Content-Type': 'application/json; charset=utf-8',
             'Access-Control-Allow-Origin': '*',
@@ -309,6 +351,7 @@ export async function startMitmServer(options: MitmServerOptions = {}): Promise<
           if (imgMatch) {
             const imgResp = await fetch(`${workerBaseUrl}/ai-img/${imgMatch[1]}`);
             const imgBuf = Buffer.from(await imgResp.arrayBuffer());
+            logMitm(`GET ${rawHost}${pathname} -> WorkerImg ${imgResp.status} (${imgBuf.length}B)`);
             writeResponse(res, imgResp.status, {}, imgBuf, {
               'Content-Type': imgResp.headers.get('Content-Type') || 'image/jpeg',
               'Cache-Control': 'public, max-age=3600',
@@ -371,6 +414,7 @@ export async function startMitmServer(options: MitmServerOptions = {}): Promise<
               body: plainBuf.toString('utf8'),
             },
           });
+          logMitm(`${method} ${rawHost}${pathname} -> RC patched 200 (upstream=${upstreamRes.status})`);
           writeResponse(res, 200, upstreamRes.headers, out.body || plainBuf, {
             'Content-Type': 'application/json; charset=utf-8',
           });
@@ -385,6 +429,7 @@ export async function startMitmServer(options: MitmServerOptions = {}): Promise<
               body: plainBuf.toString('utf8'),
             },
           });
+          logMitm(`${method} ${rawHost}${pathname} -> FirebaseRC patched 200 (upstream=${upstreamRes.status})`);
           writeResponse(res, 200, upstreamRes.headers, out.body || plainBuf, {
             'Content-Type': 'application/json; charset=utf-8',
           });
@@ -392,29 +437,48 @@ export async function startMitmServer(options: MitmServerOptions = {}): Promise<
         }
 
         if (rawHost === 'api.locketcamera.com' && ctype.includes('json')) {
-          const out = runModuleScript(scripts.badgeLocal, {
-            $argument: allFriendsArg,
-            $response: {
-              status: upstreamRes.status,
-              headers: flattenHeaders(upstreamRes.headers),
-              body: plainBuf.toString('utf8'),
-            },
-          });
-          writeResponse(res, upstreamRes.status, upstreamRes.headers, out.body || plainBuf, {
-            'Content-Type': 'application/json; charset=utf-8',
-          });
-          return;
+          const isReadEndpoint = /get|fetch|account|user|friend|moment|recipient|status|catalog|subscription|profile/i.test(pathname) && !/postMoment|upload|delete/i.test(pathname);
+          if (isReadEndpoint) {
+            const out = runModuleScript(scripts.badgeLocal, {
+              $argument: allFriendsArg,
+              $request: {
+                method,
+                url: `https://${rawHost}${urlPath}`,
+                headers: reqHeaders,
+              },
+              $response: {
+                status: upstreamRes.status,
+                headers: flattenHeaders(upstreamRes.headers),
+                body: plainBuf.toString('utf8'),
+              },
+            });
+            logMitm(`${method} ${rawHost}${pathname} -> BadgePatched ${upstreamRes.status}`);
+            writeResponse(res, upstreamRes.status, upstreamRes.headers, out.body || plainBuf, {
+              'Content-Type': 'application/json; charset=utf-8',
+            });
+            return;
+          }
         }
 
+        logMitm(
+          `${method} ${rawHost}${pathname} -> passthrough ${upstreamRes.status}` +
+            (upstreamRes.status >= 400 ? ` body=${plainBuf.toString('utf8').slice(0, 240)}` : ''),
+        );
         writeResponse(res, upstreamRes.status, upstreamRes.headers, plainBuf);
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'MITM internal error';
+        logMitm(`ERR ${req.method} ${req.headers.host}${req.url} -> ${msg}`);
         writeResponse(res, 502, {}, JSON.stringify({ ok: false, error: msg }), {
           'Content-Type': 'application/json; charset=utf-8',
         });
       }
     },
   );
+
+  server.on('tlsClientError', (err, socket) => {
+    const remote = (socket && (socket as unknown as { remoteAddress?: string }).remoteAddress) || '-';
+    logMitm(`TLS_ERR remote=${remote} msg=${err.message}`);
+  });
 
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
