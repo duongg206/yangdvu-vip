@@ -336,8 +336,19 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (req.method === 'GET' && (pathname === '/setup' || pathname === '/cai-dat')) {
+      const setupPath = path.join(APP_ROOT, 'public', 'setup.html');
+      const rawDefaultDoh = typeof env.DNS_DOH_URL === 'string' ? env.DNS_DOH_URL.trim() : '';
+      const safeDefaultDoh = validateHttpsUrl(rawDefaultDoh) ? rawDefaultDoh : '';
+      const html = fs.readFileSync(setupPath, 'utf8').replace(/__DEFAULT_DOH_URL__/g, safeDefaultDoh);
+      sendText(res, 200, 'text/html; charset=utf-8', html);
+      return;
+    }
+
     if (req.method === 'GET' && pathname === '/dns/download') {
-      const dohUrl = (reqUrl.searchParams.get('doh') || '').trim();
+      const dohParam = (reqUrl.searchParams.get('doh') || '').trim();
+      const dohFallback = typeof env.DNS_DOH_URL === 'string' ? env.DNS_DOH_URL.trim() : '';
+      const dohUrl = dohParam || dohFallback;
       const tier: DnsProfileTier = reqUrl.searchParams.get('tier') === 'basic' ? 'basic' : 'vip';
       const bypassVnBanks = reqUrl.searchParams.get('bypass') === '1';
       const username = (reqUrl.searchParams.get('user') || '').trim().replace(/[^a-zA-Z0-9_.-]/g, '');

@@ -32,7 +32,7 @@ import {
   type DnsProfileTier,
 } from './core/dns.js';
 import type { EnvConfig } from './core/types.js';
-import { INDEX_HTML, MODULES, MODULE_SCRIPTS } from './generated/staticAssets.js';
+import { INDEX_HTML, MODULES, MODULE_SCRIPTS, SETUP_HTML } from './generated/staticAssets.js';
 
 const AI_IMG_PREFIX = 'ai-img:';
 const AI_IMG_TTL_SECONDS = 3600;
@@ -205,8 +205,17 @@ export default {
         });
       }
 
+      if (request.method === 'GET' && (pathname === '/setup' || pathname === '/cai-dat')) {
+        const rawDefaultDoh = typeof env.DNS_DOH_URL === 'string' ? env.DNS_DOH_URL.trim() : '';
+        const safeDefaultDoh = validateHttpsUrl(rawDefaultDoh) ? rawDefaultDoh : '';
+        const html = SETUP_HTML.replace(/__DEFAULT_DOH_URL__/g, safeDefaultDoh);
+        return textResponse(200, 'text/html; charset=utf-8', html);
+      }
+
       if (request.method === 'GET' && pathname === '/dns/download') {
-        const dohUrl = (reqUrl.searchParams.get('doh') || '').trim();
+        const dohParam = (reqUrl.searchParams.get('doh') || '').trim();
+        const dohFallback = typeof env.DNS_DOH_URL === 'string' ? env.DNS_DOH_URL.trim() : '';
+        const dohUrl = dohParam || dohFallback;
         const tier: DnsProfileTier = reqUrl.searchParams.get('tier') === 'basic' ? 'basic' : 'vip';
         const bypassVnBanks = reqUrl.searchParams.get('bypass') === '1';
         const username = (reqUrl.searchParams.get('user') || '').trim().replace(/[^a-zA-Z0-9_.-]/g, '');

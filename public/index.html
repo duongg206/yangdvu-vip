@@ -209,6 +209,15 @@
   <!-- TAB 3: SHADOWROCKET MODULES -->
   <section id="tab-modules" class="panel">
     <div class="card">
+      <div class="mod-box" style="margin-top:0; margin-bottom:14px; border-color: rgba(52,211,153,.35);">
+        <h3 style="color: var(--green);">Trang Cài Đặt Công Khai Cho Khách (Không Cần Mật Khẩu)</h3>
+        <p>Gửi link <code>/setup</code> để khách tự mở trên Safari iPhone, bấm 1 chạm cài thẳng Shadowrocket &amp; DNS chống thu hồi mà không thấy giao diện Admin.</p>
+        <div class="btns">
+          <a class="btn-gold btn-link" href="/setup" target="_blank">Mở trang /setup</a>
+          <button class="btn-sec" onclick="copySetupUrl()">Copy Link /setup gửi khách</button>
+        </div>
+      </div>
+
       <label for="modBaseUrl">Base URL chứa thư mục <code>modules/js/</code> (mặc định dùng LAN / server hiện tại, hoặc dán link GitHub Raw riêng của bạn)</label>
       <input id="modBaseUrl" type="text" value="" />
       <label class="checkline">
@@ -469,6 +478,12 @@
     const url = buildModuleUrl(modName);
     try { await navigator.clipboard.writeText(url); } catch {}
     logTo('modLog', `Đã copy URL Module:\n${url}`);
+  }
+
+  async function copySetupUrl() {
+    const url = `${window.location.origin}/setup`;
+    try { await navigator.clipboard.writeText(url); } catch {}
+    logTo('modLog', `Đã copy link cài đặt công khai cho khách:\n${url}`);
   }
 
   let selectedAiDataUri = '';

@@ -4,6 +4,7 @@ compatibility_date = "2026-01-01"
 account_id = "c81b091f3618675d9335177d3daeea54"
 
 [vars]
+DNS_DOH_URL = "https://dns.nextdns.io/82cc27"
 LOCKET_RETENTION_CHECK_MS = "1100"
 LOCKET_WEB_BASE = "https://locket.cam"
 REVENUECAT_API_BASE = "https://api.revenuecat.com"
